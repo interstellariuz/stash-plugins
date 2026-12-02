@@ -25,10 +25,12 @@ test("parseSettings: defaults", () => {
   assert.equal(s.keys.get("KeyB"), "keepView");
   assert.equal(s.comfortFit, false);
   assert.equal(s.aimUpper, false);
+  assert.equal(s.swipeNav, false);
 });
 
 test("parseSettings: comfort fit and aim", () => {
-  const s = parseSettings({ comfortFit: true, aimUpper: true, keyComfortFit: "none" });
+  const s = parseSettings({ comfortFit: true, aimUpper: true, swipeNav: true, keyComfortFit: "none" });
+  assert.equal(s.swipeNav, true);
   assert.equal(s.comfortFit, true);
   assert.equal(s.aimUpper, true);
   assert.equal(s.keys.has("KeyV"), false);

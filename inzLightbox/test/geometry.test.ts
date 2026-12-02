@@ -8,10 +8,10 @@ import {
   comfortScale,
   defaultScale,
   fromNorm,
+  isFlick,
   sameView,
   scrollAxis,
   stepScale,
-  swipeCommit,
   toNorm,
   visibleCenter,
   zoomAt,
@@ -117,11 +117,15 @@ test("sameView: tolerates rounding, not a visible change", () => {
   assert.ok(!sameView({ s: 1, x: 10, y: 10 }, { s: 1, x: 12, y: 10 }));
 });
 
-test("swipeCommit: a quarter of the width or a fling the same way", () => {
-  assert.equal(swipeCommit(300, 0, 1000), true);
-  assert.equal(swipeCommit(-200, 0, 1000), false);
-  assert.equal(swipeCommit(-50, -0.6, 1000), true);
+test("isFlick: quick, long enough, mostly horizontal, still going that way", () => {
+  assert.equal(isFlick(-80, 10, -0.9), true);
+  assert.equal(isFlick(120, -30, 0.6), true);
+  // slow drag, however long
+  assert.equal(isFlick(-600, 0, -0.2), false);
+  // mostly vertical
+  assert.equal(isFlick(60, 80, 1.2), false);
   // flung back against the drag
-  assert.equal(swipeCommit(-200, 0.6, 1000), false);
-  assert.equal(swipeCommit(0, 1, 1000), false);
+  assert.equal(isFlick(-200, 0, 0.9), false);
+  // too short
+  assert.equal(isFlick(20, 0, 1.5), false);
 });

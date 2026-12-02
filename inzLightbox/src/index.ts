@@ -10,6 +10,7 @@
  *   - navigation goes back to Stash as synthetic ArrowLeft/ArrowRight keydowns, so
  *     paging, slideshow and chapters stay Stash's own; a touch swipe only moves the
  *     carousel with a transform on top of Stash's left.
+ * On touch, tap zones navigate by default; the swipeNav setting switches to flicks.
  * Stash's lightbox options are read from its always-rendered hidden inline form.
  */
 
@@ -24,10 +25,10 @@ import {
   defaultScale,
   fitScreenScale,
   fromNorm,
+  isFlick,
   sameView,
   scrollAxis,
   stepScale,
-  swipeCommit,
   toNorm,
   visibleCenter,
   zoomAt,
@@ -60,6 +61,8 @@ const CLICK_SLOP = 4;
 const CLICK_MS = 250;
 const TAP_SLOP = 10;
 const TAP_MS = 300;
+// tap zones: this share at each side navigates, the middle toggles the bars
+const TAP_ZONE = 0.3;
 const DOUBLE_TAP_MS = 300;
 const DOUBLE_TAP_SLOP = 30;
 // double tap zooms to this much of fit to screen, at least filling the screen
@@ -118,12 +121,19 @@ interface Point {
 }
 
 interface Swipe {
+  /** the carousel follows the finger past the image edge */
   engaged: boolean;
   /** the finger's overflow past the image edge */
   raw: number;
   /** the carousel's offset: raw, or less of it past the last slide */
   offset: number;
   samples: { t: number; x: number }[];
+  /** where the finger and the image started, so a flick can undo its pan */
+  x0: number;
+  y0: number;
+  owner: Owned | null;
+  v0: View | null;
+  moved0: boolean;
 }
 
 const found = document.getElementsByClassName("Lightbox");
@@ -700,12 +710,15 @@ function closeOptions(): boolean {
  * The plugin's own switches in Stash's lightbox options
  * ---------------------------------------------------------------- */
 
-type Switch = "autoFullscreen" | "keepView" | "comfortFit";
+type Switch = "autoFullscreen" | "keepView" | "comfortFit" | "swipeNav";
 const SWITCHES: [Switch, string][] = [
   ["comfortFit", "Comfort fit"],
   ["keepView", "Keep zoom and position on navigation"],
+  ["swipeNav", "Swipe to change photos"],
   ["autoFullscreen", "Auto fullscreen"],
 ];
+// shown on touch devices only
+const TOUCH_SWITCHES: Switch[] = ["swipeNav"];
 
 function injectOptions(): void {
   if (!lb) return;
@@ -722,6 +735,7 @@ function buildOption(name: Switch, label: string): HTMLElement {
   const id = `inzlb-${name}-${++optionSeq}`;
   const wrap = document.createElement("div");
   wrap.className = "form-group inzlb-option";
+  if (TOUCH_SWITCHES.includes(name)) wrap.classList.add("inzlb-option-touch");
   wrap.innerHTML =
     `<div class="mb-1 row form-group"><div class="col"><div class="form-check">` +
     `<input type="checkbox" class="form-check-input" id="${id}">` +
@@ -954,7 +968,20 @@ function onTouchStart(e: TouchEvent): void {
     if (settle || swipeTimer !== undefined) endSwipe();
     const t = e.touches[0];
     tap = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, t: e.timeStamp, ok: true } : null;
-    swipe = { engaged: false, raw: 0, offset: 0, samples: [] };
+    lastTap = settings.swipeNav ? lastTap : null;
+    swipe = settings.swipeNav
+      ? {
+          engaged: false,
+          raw: 0,
+          offset: 0,
+          samples: [{ t: e.timeStamp, x: t.clientX }],
+          x0: t.clientX,
+          y0: t.clientY,
+          owner: owned,
+          v0: owned?.v ?? null,
+          moved0: owned?.moved ?? false,
+        }
+      : null;
   } else {
     if (tap) tap.ok = false;
     // a second finger pinches instead
@@ -981,7 +1008,11 @@ function onTouchMove(e: TouchEvent): void {
   const a = local(o, list[0].clientX, list[0].clientY);
   if (base.d0 === 0) {
     const want = { s: base.v0.s, x: base.v0.x + a.x - base.p0.x, y: base.v0.y + a.y - base.p0.y };
-    if (swipe) dragSwipe(swipe, o, want, a.x - base.p0.x, a.y - base.p0.y, e.timeStamp, list[0].clientX);
+    if (swipe) {
+      swipe.samples.push({ t: e.timeStamp, x: list[0].clientX });
+      while (swipe.samples.length > 2 && e.timeStamp - swipe.samples[0].t > SWIPE_SAMPLE_MS) swipe.samples.shift();
+      dragSwipe(swipe, o, want, a.x - base.p0.x, a.y - base.p0.y);
+    }
     update(want);
     return;
   }
@@ -1014,15 +1045,30 @@ function onTouchEnd(e: TouchEvent): void {
     touchClosedOptions = false;
     return;
   }
-  if (sw?.engaged) {
-    if (e.type === "touchend") releaseSwipe(sw, e.timeStamp);
-    else springBack();
+  const end = e.changedTouches[0];
+  if (sw && e.type === "touchend" && end && flickAway(sw, end.clientX - sw.x0, end.clientY - sw.y0, e.timeStamp)) {
     return;
   }
-  if (e.type === "touchend" && t?.ok && e.timeStamp - t.t < TAP_MS) onTap(t.x, t.y, e.timeStamp);
+  // a slow drag only pans: the peek springs back
+  if (sw?.engaged) {
+    springBack();
+    return;
+  }
+  if (e.type !== "touchend" || !t?.ok || e.timeStamp - t.t >= TAP_MS) return;
+  if (settings.swipeNav) onTap(t.x, t.y, e.timeStamp);
+  else zoneTap(t.x);
 }
 
-// One tap toggles the bars once no second tap follows; two taps zoom.
+// Tap mode: the sides navigate, the middle toggles the bars; no double tap, so no wait.
+function zoneTap(x: number): void {
+  const r = lb?.querySelector(".Lightbox-display")?.getBoundingClientRect();
+  const share = (x - (r?.left ?? 0)) / (r?.width || window.innerWidth);
+  if (share < TAP_ZONE) nav(-1);
+  else if (share > 1 - TAP_ZONE) nav(1);
+  else lb?.classList.toggle("inzlb-bars-hidden");
+}
+
+// Swipe mode: one tap toggles the bars once no second tap follows; two taps zoom.
 function onTap(x: number, y: number, t: number): void {
   const prev = lastTap;
   clearTimeout(tapTimer);
@@ -1057,7 +1103,7 @@ function doubleTap(cx: number, cy: number): void {
 }
 
 // The part of a one-finger drag the image cannot follow, past its edge, moves the carousel.
-function dragSwipe(sw: Swipe, o: Owned, want: View, mx: number, my: number, t: number, clientX: number): void {
+function dragSwipe(sw: Swipe, o: Owned, want: View, mx: number, my: number): void {
   const over = want.x - clampView(want, o.nat, o.size, false).x;
   if (!sw.engaged) {
     if (Math.abs(over) <= SWIPE_SLOP || Math.abs(mx) <= Math.abs(my)) return;
@@ -1071,8 +1117,6 @@ function dragSwipe(sw: Swipe, o: Owned, want: View, mx: number, my: number, t: n
   const c = carousel;
   const neighbour = c?.children[(c ? currentIndex(c) : 0) + (sw.raw > 0 ? -1 : 1)];
   sw.offset = neighbour ? sw.raw : sw.raw * SWIPE_EDGE_DRAG;
-  sw.samples.push({ t, x: clientX });
-  while (sw.samples.length > 2 && t - sw.samples[0].t > SWIPE_SAMPLE_MS) sw.samples.shift();
   setSwipeOffset(sw.offset);
 }
 
@@ -1081,20 +1125,37 @@ function setSwipeOffset(px: number): void {
   lb?.style.setProperty("--inzlb-dx", `${px}px`);
 }
 
-function releaseSwipe(sw: Swipe, now: number): void {
+/** px/ms over the last moments; a finger held still before lifting gives 0 */
+function velocity(sw: Swipe, now: number): number {
   const first = sw.samples[0];
   const last = sw.samples[sw.samples.length - 1];
-  // a finger held still before lifting is no fling
-  const v =
-    first && last && last.t > first.t && now - last.t < SWIPE_SAMPLE_MS ? (last.x - first.x) / (last.t - first.t) : 0;
+  return last.t > first.t && now - last.t < SWIPE_SAMPLE_MS ? (last.x - first.x) / (last.t - first.t) : 0;
+}
+
+// A flick changes the photo at any zoom. The pan it made is undone in state only:
+// the photo slides out as it is and is remembered as it was before.
+function flickAway(sw: Swipe, dx: number, dy: number, now: number): boolean {
+  const v = velocity(sw, now);
   const c = carousel;
-  if (!c || !swipeCommit(sw.raw, v, owned?.size.w ?? window.innerWidth)) {
-    springBack();
-    return;
+  if (!c || !isFlick(dx, dy, v)) return false;
+  const o = owned;
+  if (o && o === sw.owner && sw.v0) {
+    o.v = sw.v0;
+    o.moved = sw.moved0;
+    o.fill = undefined;
+    if (settings.remember) rememberView(o.key, { ...toNorm(o.v, o.nat, o.size), moved: o.moved });
   }
+  lb?.classList.remove("inzlb-settle");
+  lb?.classList.add("inzlb-swipe");
   // also past the last slide: Stash wraps or switches the page
-  settle = { left: c.style.left, offset: sw.offset, v, timer: window.setTimeout(springBack, SWIPE_NAV_WAIT_MS) };
-  nav(sw.raw > 0 ? -1 : 1);
+  const timer = window.setTimeout(() => {
+    // no navigation came: show the view the state now holds
+    if (owned) apply(owned, owned.v);
+    springBack();
+  }, SWIPE_NAV_WAIT_MS);
+  settle = { left: c.style.left, offset: swipeOffset, v, timer };
+  nav(dx > 0 ? -1 : 1);
+  return true;
 }
 
 // Stash moved the carousel by whole slides: the transform takes that up, so the

@@ -141,13 +141,21 @@ export function sameView(a: View, b: View): boolean {
   return Math.abs(a.s - b.s) <= 0.005 * Math.max(a.s, b.s) && Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1;
 }
 
-const SWIPE_SHARE = 0.25;
-const SWIPE_FLING = 0.4;
+const FLICK_SPEED = 0.5;
+const FLICK_MIN_PX = 30;
+const FLICK_AXIS = 1.5;
 
-/** A released swipe changes the photo: a quarter of the width, or a fling (px/ms) the same way. */
-export function swipeCommit(offset: number, velocity: number, width: number): boolean {
-  if (offset === 0) return false;
-  return Math.abs(offset) > width * SWIPE_SHARE || (Math.sign(velocity) === Math.sign(offset) && Math.abs(velocity) > SWIPE_FLING);
+/**
+ * A released drag that changes the photo: quick (px/ms at release), long enough,
+ * mostly horizontal and still moving the way it went. A slower drag only pans.
+ */
+export function isFlick(dx: number, dy: number, velocity: number): boolean {
+  return (
+    Math.abs(dx) >= FLICK_MIN_PX &&
+    Math.abs(dx) > FLICK_AXIS * Math.abs(dy) &&
+    Math.sign(velocity) === Math.sign(dx) &&
+    Math.abs(velocity) >= FLICK_SPEED
+  );
 }
 
 /** Rescale keeping the image point under (ax, ay) in place. */

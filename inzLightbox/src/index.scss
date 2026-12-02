@@ -98,19 +98,26 @@
 // Touch: header and footer lie over a full-height photo and a tap hides them,
 // so showing or hiding them never resizes it.
 .Lightbox.inzlb-touch {
+  // the photos in a stacking context of their own, under the bars
   .Lightbox-display {
     flex: 1 1 auto;
     min-height: 0;
+    position: relative;
+    z-index: 0;
   }
 
+  // Each bar its own compositor layer: Android Chrome repainted a bar coming
+  // back only around the tap, in fullscreen not at all.
   .Lightbox-header,
   .Lightbox-footer,
   .Lightbox-nav {
     position: absolute;
     transition:
       opacity 200ms,
-      transform 200ms;
-    z-index: 5;
+      transform 200ms,
+      visibility 0s;
+    will-change: opacity, transform;
+    z-index: 10;
   }
 
   .Lightbox-header,
@@ -162,6 +169,12 @@
     .Lightbox-nav {
       opacity: 0;
       pointer-events: none;
+      // hidden once faded out, shown at once
+      transition:
+        opacity 200ms,
+        transform 200ms,
+        visibility 0s linear 200ms;
+      visibility: hidden;
     }
 
     .Lightbox-header {
@@ -172,4 +185,9 @@
       transform: translateY(100%);
     }
   }
+}
+
+// switches for touch only, such as swipe navigation
+.Lightbox:not(.inzlb-touch) .inzlb-option-touch {
+  display: none;
 }

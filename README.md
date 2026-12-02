@@ -323,14 +323,19 @@ Makes the image lightbox comfortable for photos. UI only, no backend.
   Back in fullscreen closes the lightbox in one go, with or without auto fullscreen.
 - **The options popover** closes on a click or tap beside it — that press does nothing else —
   and when the photo changes.
-- **Touch, as in Telegram:** swipe to change the photo — the next one follows the finger and
-  the swipe finishes from where it was let go; a quarter of the screen or a flick is enough,
-  less springs back. A zoomed photo pans to its edge first, then the swipe takes over. A tap
-  hides or shows the header and footer, which lie over the photo; in fullscreen they keep clear
-  of the screen edges, where Android's own gestures are. A double tap zooms in towards the
-  tap, and back out. Pinch zooms towards the point between the fingers, and lifting one finger
-  no longer makes the photo jump to the other. Fast taps no longer select text or raise
-  Firefox's copy bar.
+- **Touch:** the header and footer lie over the photo and can be hidden; in fullscreen they
+  keep clear of the screen edges, where Android's own gestures are. One finger moves the
+  photo, pinch zooms towards the point between the fingers, and lifting one finger no longer
+  makes the photo jump to the other. Fast taps no longer select text or raise Firefox's copy
+  bar. Two ways to change the photo, switched by *Swipe to change photos* in the plugin
+  settings or the lightbox options (shown on touch devices only):
+  - **Tap zones** (default): a tap on the left 30% of the screen goes back, on the right 30%
+    forward, in the middle it hides or shows the bars.
+  - **Swipe**: a quick flick changes the photo at any zoom, and the next one slides in from
+    where the finger let go. A slower drag only moves the photo: past its edge the next one
+    peeks in and springs back. A flick does not keep the move it made, so the photo is
+    remembered as it was. A tap hides or shows the bars; a double tap zooms in towards the
+    tap, and back out.
 
 #### Keys
 
