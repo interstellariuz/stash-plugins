@@ -323,8 +323,10 @@ Makes the image lightbox comfortable for photos. UI only, no backend.
   Back in fullscreen closes the lightbox in one go, with or without auto fullscreen.
 - **The options popover** closes on a click or tap beside it — that press does nothing else —
   and when the photo changes.
-- **Touch:** the header and footer lie over the photo and can be hidden; in fullscreen they
-  keep clear of the screen edges, where Android's own gestures are. One finger moves the
+- **Touch:** the header and footer can be hidden, and the photo takes their room; in
+  fullscreen they keep clear of the screen edges, where Android's own gestures are. They
+  stay above and below the photo rather than over it: laid over it, Firefox for Android
+  left them unpainted when shown again. One finger moves the
   photo, pinch zooms towards the point between the fingers, and lifting one finger no longer
   makes the photo jump to the other. Fast taps no longer select text or raise Firefox's copy
   bar. Two ways to change the photo, switched by *Swipe to change photos* in the plugin

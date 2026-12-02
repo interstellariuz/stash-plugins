@@ -2,7 +2,7 @@ id: inzLightbox
 name: INZ Lightbox
 metadata:
   description: Remembered per-photo zoom, smooth cursor-anchored zoom, hotkeys, auto fullscreen and steadier touch gestures for the image lightbox.
-version: 1.2.1
+version: 1.2.2
 date: "2026-12-02 00:00:00"
 requires: []
 source_repository: "https://interstellariuz.github.io/stash-plugins/index.yml"
