@@ -13,8 +13,7 @@ export type Action =
   | "original"
   | "fitScreen"
   | "fitWidth"
-  | "comfortFit"
-  | "keepView";
+  | "comfortFit";
 
 export interface Settings {
   autoFullscreen: boolean;
@@ -23,8 +22,6 @@ export interface Settings {
   remember: boolean;
   smooth: boolean;
   indicator: boolean;
-  /** the next image takes the previous one's zoom and position */
-  keepView: boolean;
   /** comfort fit replaces Stash's display mode */
   comfortFit: boolean;
   /** placements that overflow aim at the upper part, until the user moves the image */
@@ -49,7 +46,6 @@ export const KEY_SETTINGS: [string, Action, string][] = [
   ["keyFitScreen", "fitScreen", "X"],
   ["keyFitWidth", "fitWidth", "C"],
   ["keyComfortFit", "comfortFit", "V"],
-  ["keyKeepView", "keepView", "B"],
 ];
 
 const KEY_ALIASES: Record<string, string> = {
@@ -150,7 +146,6 @@ export function parseSettings(raw: Record<string, unknown>): Settings {
     remember: on(raw, "rememberZoom"),
     smooth: on(raw, "smoothZoom"),
     indicator: on(raw, "zoomIndicator"),
-    keepView: raw.keepView === true,
     comfortFit: on(raw, "comfortFit"),
     aimUpper: on(raw, "aimUpper"),
     // named to sort near the top of Stash's settings list (sorted by key)

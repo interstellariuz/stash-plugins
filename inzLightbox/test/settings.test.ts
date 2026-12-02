@@ -20,12 +20,11 @@ test("parseSettings: defaults", () => {
   assert.equal(s.keys.get("Space"), "fill");
   assert.equal(s.keys.get("KeyZ"), "original");
   assert.equal(s.keys.get("KeyV"), "comfortFit");
-  assert.equal(s.keys.get("KeyB"), "keepView");
+  assert.equal(s.keys.has("KeyB"), false);
   for (const on of ["autoFullscreen", "barsOnHover", "changeBySwipe", "comfortFit", "aimUpper"] as const) {
     assert.equal(s[on], true, on);
   }
   for (const on of ["preload", "remember", "smooth", "indicator"] as const) assert.equal(s[on], true, on);
-  assert.equal(s.keepView, false);
 });
 
 test("parseSettings: default-on switches stay off once set off", () => {

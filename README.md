@@ -284,12 +284,13 @@ Makes the image lightbox comfortable for photos. UI only, no backend.
 
 Every switch in the plugin settings is on by default: *Aim at the upper part*, *Auto
 fullscreen*, *Show bars on hover*, *Swipe to change photos*, *Comfort fit*, *Preload*,
-*Remember zoom*, *Smooth zoom* and *Zoom indicator*. Stash shows a setting never set as off,
+*Remember zoom and position*, *Smooth zoom* and *Zoom indicator*. Stash shows a setting never set as off,
 so the plugin writes them on once, when it first loads; one turned off stays off. The values of
 the earlier *Disable preload*, *Do not remember zoom*, *Disable smooth zoom* and *Hide zoom
 indicator* carry over.
 
-- **Zoom is remembered per photo** for the rest of the browser tab's session (sessionStorage):
+- **Zoom and position are remembered per photo** (*Remember zoom and position*, in the plugin
+  settings and the lightbox options) for the rest of the browser tab's session (sessionStorage):
   back on a photo, it shows the same zoom and the same spot, even after the window or fullscreen
   changed size. A photo seen for the first time opens the way Stash's display mode says (not
   at the previous photo's zoom), but **centred** — *Original* and *Fit horizontally* no longer
@@ -299,7 +300,7 @@ indicator* carry over.
   Stash's. A photo shaped like the screen fills its long side — on a landscape screen a
   landscape photo reaches the side edges; any other photo is fit to screen plus 10%. `Z` `X`
   `C` or picking a display mode leave it.
-- **Aim at the upper part** (a setting): a photo that overflows the screen — `Z`, `C`, `V`,
+- **Aim at the upper part** (plugin settings and the lightbox options): a photo that overflows the screen — `Z`, `C`, `V`,
   `Space`, and the view a photo opens with — is placed with the middle of its second fifth
   from the top (30% down, centred across) in the middle of the screen, where faces usually
   are, rather than with its own middle. Once the photo has been dragged, panned or zoomed by
@@ -313,11 +314,8 @@ indicator* carry over.
   at least 64 px) always stays in view, also after zooming or resizing, so it can be grabbed
   back. The wheel pans only up to the photo's edges.
   On touch the photo stays within the screen and centred on the axis where it fits.
-- **Keep zoom and position** (`B`, or the lightbox options): the next photo opens at the
-  previous one's zoom, relative to fit to screen, and at the same spot. `Z` `X` `C` `V` or
-  picking a display mode leave it.
 - **No jump on arrival:** the neighbouring photos already wait at the zoom and spot they will
-  open with (remembered, kept or the display mode's), so they slide in as they will stay.
+  open with (remembered or the display mode's), so they slide in as they will stay.
 - **Preloading:** two photos ahead and one behind are loaded and decoded in advance (both
   counts are settings), and the neighbouring slides are rendered off screen, so a slide no
   longer comes in black. Stash's own `content-visibility: auto` on the slides deferred that.
@@ -332,11 +330,11 @@ indicator* carry over.
   takes the whole screen; the header, footer and side arrows lie over it and fade in only
   while the mouse is on them. The header stays while the options popover is open.
 - **The options popover** keeps Stash's options on top and the plugin's below them, under
-  *INZ Lightbox*: its own *Display mode*, with *Comfort fit* among Stash's modes, then the
-  switches. Stash's *Display mode* stays,
-  greyed out, showing Stash's own mode (the one under comfort fit). Stash's *Reset zoom level
-  when changing image* is greyed out while *Remember zoom* is on, since it does nothing then
-  (hover either for why).
+  *INZ Lightbox*: its own *Display mode*, with *Comfort fit* among Stash's modes, then
+  *Remember zoom and position*, *Aim at the upper part*, *Swipe to change photos* (touch only)
+  and *Auto fullscreen*. Stash's *Display mode* stays, greyed out, showing Stash's own mode
+  (the one under comfort fit). Stash's *Reset zoom level when changing image* is greyed out
+  while *Remember zoom and position* is on, since it does nothing then (hover either for why).
   The popover closes on a click or tap beside it — that press does nothing else —
   and when the photo changes.
 - **Touch:** the header and footer lie over the photo and can be hidden; in fullscreen they
@@ -365,7 +363,6 @@ indicator* carry over.
 | `X`         | Display mode *Fit to screen*                                           |
 | `C`         | Display mode *Fit horizontally*                                        |
 | `V`         | Comfort fit                                                            |
-| `B`         | Keep zoom and position on navigation, on / off                         |
 
 `Z` `X` `C` switch Stash's own display mode, as the lightbox options do: it is kept, and photos
 not zoomed yet open in it; `V` does the same for comfort fit. The current photo takes the new

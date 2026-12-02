@@ -1,6 +1,6 @@
 name: INZ Lightbox
 description: Remembered per-photo zoom, smooth cursor-anchored zoom, hotkeys, auto fullscreen and steadier touch gestures for the image lightbox.
-version: 1.4.0
+version: 1.5.0
 
 ui:
   javascript:
@@ -25,17 +25,13 @@ settings:
     displayName: Swipe to change photos
     description: "Touch: a quick flick changes the photo, at any zoom; a slower drag only moves it, a tap shows or hides the bars and a double tap zooms. Off: a tap on the left or right 30% of the screen changes the photo and one in the middle shows or hides the bars. Also in the lightbox options on a touch device. On by default."
     type: BOOLEAN
-  keepView:
-    displayName: Keep zoom and position on navigation
-    description: The next photo opens at the previous one's zoom (relative to fit to screen) and position, over what is remembered for it. Also in the lightbox options; B switches it, Z/X/C/V and picking a display mode leave it.
-    type: BOOLEAN
   comfortFit:
     displayName: Comfort fit
     description: A display mode over Stash's own. A photo shaped like the screen fills its long side (the side margins on a landscape screen); any other is fit to screen plus 10%. Also a choice in the lightbox options' display mode; V turns it on, Z/X/C and picking a display mode turn it off. On by default.
     type: BOOLEAN
   aimUpper:
     displayName: Aim at the upper part
-    description: A photo that overflows the screen (100%, fit horizontally, comfort fit, Space, opening) is placed with the middle of its second fifth from the top at the screen centre, instead of its middle. Not once it has been moved; fit to screen or comfort fit start over. On by default.
+    description: A photo that overflows the screen (100%, fit horizontally, comfort fit, Space, opening) is placed with the middle of its second fifth from the top at the screen centre, instead of its middle. Not once it has been moved; fit to screen or comfort fit start over. Also in the lightbox options. On by default.
     type: BOOLEAN
   preload:
     displayName: Preload
@@ -50,8 +46,8 @@ settings:
     description: Photos before the current one loaded and decoded in advance, 0 to 5. Default 1.
     type: NUMBER
   rememberZoom:
-    displayName: Remember zoom
-    description: Every photo returns to its last zoom and position for the rest of the browser tab's session. On by default.
+    displayName: Remember zoom and position
+    description: Every photo returns to its last zoom and position for the rest of the browser tab's session. Also in the lightbox options. On by default.
     type: BOOLEAN
   smoothZoom:
     displayName: Smooth zoom
@@ -88,8 +84,4 @@ settings:
   keyComfortFit:
     displayName: "Key: comfort fit"
     description: Switch to comfort fit. Default V.
-    type: STRING
-  keyKeepView:
-    displayName: "Key: keep zoom and position"
-    description: Switches keeping zoom and position on navigation. Default B.
     type: STRING

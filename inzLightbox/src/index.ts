@@ -108,14 +108,6 @@ interface Placement {
   moved: boolean;
 }
 
-/** Zoom relative to fit to screen and the image point at the box centre */
-interface Kept {
-  k: number;
-  cx: number;
-  cy: number;
-  moved: boolean;
-}
-
 interface Point {
   x: number;
   y: number;
@@ -146,8 +138,6 @@ const awaited = new WeakSet<Media>();
 // zoom relative to the default, carried to the next image when Stash keeps zoom
 // on nav and nothing is remembered
 let carry = 1;
-// the view handed to the next image in keep-view mode
-let kept: Kept | null = null;
 const preloaded = new Map<string, HTMLImageElement>();
 // the slide just left keeps its view while it slides out
 let lastReleased: HTMLElement | null = null;
@@ -374,23 +364,9 @@ function whenLoaded(media: Media): void {
   });
 }
 
-function keptFrom(o: Owned): Kept {
-  const norm = toNorm(o.v, o.nat, o.size);
-  return { k: o.v.s / fitScreenScale(o.nat, o.size), cx: norm.cx, cy: norm.cy, moved: o.moved };
-}
-
-/** Keep-view takes the current image's view (or the last one's), else the remembered one, else the mode's. */
-function placement(nat: Size, size: Size, key: string, from: Owned | null): Placement {
-  const k = settings.keepView ? (from ? keptFrom(from) : kept) : null;
-  let saved: SavedView | null = null;
-  if (k) {
-    const s = clampScale(k.k * fitScreenScale(nat, size), nat, size);
-    // a spot the user never chose: the aim fits this image's shape better
-    if (!k.moved && settings.aimUpper) return { v: aimed(s, nat, size), touched: true, moved: false };
-    saved = { s, cx: k.cx, cy: k.cy, moved: k.moved };
-  } else if (settings.remember) {
-    saved = recallView(key);
-  }
+/** The remembered view, else the display mode's. */
+function placement(nat: Size, size: Size, key: string): Placement {
+  const saved: SavedView | null = settings.remember ? recallView(key) : null;
   if (saved) return { v: clampView(fromNorm(saved, nat, size), nat, size, freePan), touched: true, moved: saved.moved };
   return { v: startView(nat, size), touched: false, moved: false };
 }
@@ -407,7 +383,7 @@ function take(media: Media): void {
   if (!size) return;
 
   const key = imageKey(media);
-  const p = placement(nat, size, key, null);
+  const p = placement(nat, size, key);
   const resize = new ResizeObserver(onResize);
   const o: Owned = { box, wrapper, media, key, nat, size, v: p.v, touched: p.touched, moved: p.moved, resize };
   owned = o;
@@ -431,7 +407,7 @@ function preplace(c: HTMLElement, index: number): void {
     const size = boxSize(box);
     if (!size) continue;
     box.classList.add("inzlb-owned");
-    paint(box, wrapper, nat, size, placement(nat, size, imageKey(media), owned).v);
+    paint(box, wrapper, nat, size, placement(nat, size, imageKey(media)).v);
   }
 }
 
@@ -453,7 +429,6 @@ function release(): void {
   o.resize.disconnect();
   // Space acts on this photo only: what is carried is the view before its cycle
   carry = (o.fill?.prev.s ?? o.v.s) / modeScale(o.nat, o.size);
-  kept = keptFrom(o);
   lastReleased = o.box;
   clearTimeout(releasedTimer);
   releasedTimer = window.setTimeout(() => {
@@ -503,7 +478,6 @@ function commit(v: View, moved: boolean, keepFill = false): void {
   o.moved = moved;
   if (!keepFill) o.fill = undefined;
   if (settings.remember) rememberView(o.key, { ...toNorm(o.v, o.nat, o.size), moved });
-  if (settings.keepView) schedulePreplace();
   if (o.v.s !== prevS) showIndicator(`${Math.round(o.v.s * 100)}%`);
 }
 
@@ -716,10 +690,13 @@ function closeOptions(): boolean {
  * there would be found first.
  * ---------------------------------------------------------------- */
 
-type Switch = "autoFullscreen" | "keepView" | "comfortFit" | "changeBySwipe" | "barsOnHover";
+type Switch = "autoFullscreen" | "comfortFit" | "changeBySwipe" | "barsOnHover" | "remember" | "aimUpper";
+// the plugin setting each is stored as, where the names differ
+const SWITCH_KEYS: Partial<Record<Switch, string>> = { remember: "rememberZoom" };
 // in the popover's own section, below Stash's options
 const SWITCHES: [Switch, string][] = [
-  ["keepView", "Keep zoom and position on navigation"],
+  ["remember", "Remember zoom and position"],
+  ["aimUpper", "Aim at the upper part"],
   ["changeBySwipe", "Swipe to change photos"],
   ["autoFullscreen", "Auto fullscreen"],
 ];
@@ -727,8 +704,8 @@ const SWITCHES: [Switch, string][] = [
 const TOUCH_SWITCHES: Switch[] = ["changeBySwipe"];
 const MODE_NOTE = "Set in the INZ Lightbox section below, where Comfort fit is one of the modes.";
 const RESET_ZOOM_NOTE =
-  "No effect while Remember zoom is on (INZ Lightbox settings): a photo seen before opens at its " +
-  "own remembered zoom, a new one in the display mode.";
+  "No effect while Remember zoom and position is on (INZ Lightbox section below): a photo seen " +
+  "before opens as it was left, a new one in the display mode.";
 
 function syncClasses(): void {
   lb?.classList.toggle("inzlb-touch", touchQuery.matches);
@@ -773,8 +750,7 @@ function buildModeRow(stash: HTMLSelectElement): HTMLElement {
   select.add(new Option("Comfort fit", "COMFORT"));
   select.addEventListener("change", () => {
     const m = select.value as Mode;
-    // leaves keep-view, as the keys do
-    setSwitches({ comfortFit: m === "COMFORT", keepView: false });
+    setSwitches({ comfortFit: m === "COMFORT" });
     setDisplayMode(stashModeUnder(m));
     window.setTimeout(resetCurrent, OPTION_SETTLE_MS);
   });
@@ -795,17 +771,21 @@ function buildOption(name: Switch, label: string): HTMLElement {
   const input = wrap.querySelector("input")!;
   input.dataset.inzlb = name;
   input.checked = settings[name];
-  input.addEventListener("change", () => setSwitches({ [name]: input.checked }));
+  input.addEventListener("change", () => {
+    setSwitches({ [name]: input.checked });
+    // the aim decides where a photo not zoomed yet sits: the current one moves too
+    if (name === "aimUpper" && owned && !owned.touched) resetCurrent();
+  });
   return wrap;
 }
 
 // Saved in one write, and after any write still running.
 function setSwitches(values: Partial<Record<Switch, boolean>>): void {
-  const changed: Partial<Record<Switch, boolean>> = {};
+  const changed: Record<string, boolean> = {};
   for (const [name, on] of Object.entries(values) as [Switch, boolean][]) {
     if (settings[name] === on) continue;
     settings[name] = on;
-    changed[name] = on;
+    changed[SWITCH_KEYS[name] ?? name] = on;
   }
   if (!Object.keys(changed).length) return;
   syncOptionChecks();
@@ -838,12 +818,6 @@ function syncOptionChecks(): void {
     const check = i.closest<HTMLElement>(".form-check");
     if (check) check.title = settings.remember ? RESET_ZOOM_NOTE : "";
   });
-}
-
-function setKeepView(on: boolean): void {
-  if (settings.keepView === on) return;
-  setSwitches({ keepView: on });
-  showIndicator(on ? "Keep zoom: on" : "Keep zoom: off");
 }
 
 /* ---------------------------------------------------------------- *
@@ -1315,7 +1289,7 @@ function run(action: Action, o: Owned, e: KeyboardEvent): void {
     settings.aimUpper && !o.moved ? aimed(s, o.nat, o.size) : zoomAt(o.v, s, cx, cy);
   // the mode for every image, and the current one rescaled to it in place
   const mode = (m: Mode) => {
-    setSwitches({ keepView: false, comfortFit: m === "COMFORT" });
+    setSwitches({ comfortFit: m === "COMFORT" });
     setDisplayMode(stashModeUnder(m));
     // the whole-image modes start over: the next Z or C aims again
     if (m === "FIT_XY" || m === "COMFORT") o.moved = false;
@@ -1345,9 +1319,6 @@ function run(action: Action, o: Owned, e: KeyboardEvent): void {
     case "comfortFit":
       mode("COMFORT");
       break;
-    case "keepView":
-      setKeepView(!settings.keepView);
-      break;
     case "fill": {
       // fill the screen -> 100% -> back to where the cycle started; a step that
       // would change nothing (100% after Z) is skipped, so every press does something
@@ -1374,8 +1345,8 @@ function onChange(e: Event): void {
   if (!(t instanceof HTMLElement) || !lb?.contains(t) || t.closest(".inzlb-option")) return;
   const isMode = t instanceof HTMLSelectElement && !!t.querySelector('option[value="FIT_X"]');
   if (!isMode && t.id !== "scaleUp") return;
-  // picking a display mode leaves keep-view and comfort fit, as Z/X/C do
-  if (isMode) setSwitches({ keepView: false, comfortFit: false });
+  // picking one of Stash's modes leaves comfort fit, as Z/X/C do
+  if (isMode) setSwitches({ comfortFit: false });
   // Stash's form re-renders with the new value after its state update
   window.setTimeout(() => {
     resetCurrent();
@@ -1415,7 +1386,6 @@ const carouselObserver = new MutationObserver(() => {
 function attach(el: HTMLElement): void {
   lb = el;
   fullscreenTried = false;
-  kept = null;
   fullscreenPending = false;
   fullscreenOwned = !!document.fullscreenElement && el.contains(document.fullscreenElement);
   syncClasses();
