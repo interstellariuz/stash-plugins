@@ -710,15 +710,22 @@ function closeOptions(): boolean {
  * The plugin's own switches in Stash's lightbox options
  * ---------------------------------------------------------------- */
 
-type Switch = "autoFullscreen" | "keepView" | "comfortFit" | "changeBySwipe";
+type Switch = "autoFullscreen" | "keepView" | "comfortFit" | "changeBySwipe" | "barsOnHover";
 const SWITCHES: [Switch, string][] = [
   ["comfortFit", "Comfort fit"],
   ["keepView", "Keep zoom and position on navigation"],
   ["changeBySwipe", "Swipe to change photos"],
+  ["barsOnHover", "Show bars on hover"],
   ["autoFullscreen", "Auto fullscreen"],
 ];
-// shown on touch devices only
+// shown on touch devices only, and on the others only
 const TOUCH_SWITCHES: Switch[] = ["changeBySwipe"];
+const DESKTOP_SWITCHES: Switch[] = ["barsOnHover"];
+
+function syncClasses(): void {
+  lb?.classList.toggle("inzlb-touch", touchQuery.matches);
+  lb?.classList.toggle("inzlb-hover-bars", settings.barsOnHover);
+}
 
 function injectOptions(): void {
   if (!lb) return;
@@ -736,6 +743,7 @@ function buildOption(name: Switch, label: string): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "form-group inzlb-option";
   if (TOUCH_SWITCHES.includes(name)) wrap.classList.add("inzlb-option-touch");
+  if (DESKTOP_SWITCHES.includes(name)) wrap.classList.add("inzlb-option-desktop");
   wrap.innerHTML =
     `<div class="mb-1 row form-group"><div class="col"><div class="form-check">` +
     `<input type="checkbox" class="form-check-input" id="${id}">` +
@@ -767,6 +775,7 @@ function setSwitches(values: Partial<Record<Switch, boolean>>): void {
   }
   if (!Object.keys(changed).length) return;
   syncOptionChecks();
+  syncClasses();
   schedulePreplace();
   saving = saving
     .then(() => savePluginSettings(PLUGIN_ID, changed))
@@ -1345,7 +1354,7 @@ function attach(el: HTMLElement): void {
   kept = null;
   fullscreenPending = false;
   fullscreenOwned = !!document.fullscreenElement && el.contains(document.fullscreenElement);
-  el.classList.toggle("inzlb-touch", touchQuery.matches);
+  syncClasses();
   for (const [type, fn] of LISTENERS) window.addEventListener(type, fn, LISTEN);
   document.addEventListener("fullscreenchange", onFullscreenChange);
   sync();
@@ -1395,11 +1404,12 @@ watchPluginConfig(PLUGIN_ID, (raw) => {
   applySettings(raw);
   if (!lb) return;
   syncOptionChecks();
+  syncClasses();
   if (carousel) preload(carousel, currentIndex(carousel));
   schedulePreplace();
   openFullscreenOnce();
 });
-touchQuery.addEventListener("change", () => lb?.classList.toggle("inzlb-touch", touchQuery.matches));
+touchQuery.addEventListener("change", syncClasses);
 new MutationObserver(onDomChange).observe(document.body, { childList: true, subtree: true });
 window.addEventListener("pagehide", () => flushViews());
 onDomChange();

@@ -95,18 +95,47 @@
   transition: transform var(--inzlb-ms, 250ms) cubic-bezier(0.2, 0.8, 0.2, 1) !important;
 }
 
-// Touch: a tap hides header and footer and the photo takes their room. They
-// stay in the flow: laid over the photo, Firefox for Android left a bar shown
-// again unpainted (while it still took taps) until it was touched.
+// Touch: header and footer lie over a full-height photo and a tap hides them,
+// so showing or hiding them never resizes it.
 .Lightbox.inzlb-touch {
+  // the photos in a stacking context of their own, under the bars
   .Lightbox-display {
     flex: 1 1 auto;
     min-height: 0;
+    position: relative;
+    z-index: 0;
+  }
+
+  // above Stash's side nav buttons (1045), below popovers
+  .Lightbox-header,
+  .Lightbox-footer,
+  .Lightbox-nav {
+    position: absolute;
+    z-index: 1046;
+  }
+
+  // Shown means visible: custom CSS that reveals the bars on :hover (opacity 0
+  // otherwise) leaves only the last touched bar visible on a touch screen.
+  .Lightbox-header,
+  .Lightbox-footer {
+    left: 0;
+    opacity: 1;
+    right: 0;
+    transition: none;
+  }
+
+  // the thumbnail strip (tall screens, not in fullscreen) sits on the footer;
+  // Stash's inline left scrolls it
+  .Lightbox-nav {
+    bottom: 4.5rem;
+    margin: 0;
   }
 
   .Lightbox-header {
+    background: linear-gradient(rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0));
     height: auto;
     min-height: 4rem;
+    top: 0;
 
     .btn {
       min-height: 3rem;
@@ -115,6 +144,8 @@
   }
 
   .Lightbox-footer {
+    background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.6));
+    bottom: 0;
     height: auto;
     min-height: 4.5rem;
   }
@@ -130,6 +161,7 @@
     }
   }
 
+  // hidden bars take no taps
   &.inzlb-bars-hidden {
     .Lightbox-header,
     .Lightbox-footer,
@@ -139,7 +171,55 @@
   }
 }
 
-// switches for touch only, such as swipe navigation
-.Lightbox:not(.inzlb-touch) .inzlb-option-touch {
+// Desktop, "Show bars on hover": header and footer lie over the photo, which
+// takes the whole screen, and fade in while the mouse is on them; so do the
+// side nav buttons. They stay while the options popover is open.
+.Lightbox.inzlb-hover-bars:not(.inzlb-touch) {
+  .Lightbox-display {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .Lightbox-header,
+  .Lightbox-footer {
+    background-color: rgba(0, 0, 0, 0.53);
+    left: 0;
+    opacity: 0;
+    position: absolute;
+    right: 0;
+    transition: opacity 0.5s ease;
+    // above Stash's side nav buttons (1045), below popovers
+    z-index: 1046;
+
+    &:hover {
+      opacity: 1;
+    }
+  }
+
+  .Lightbox-header {
+    top: 0;
+  }
+
+  .Lightbox-footer {
+    bottom: 0;
+  }
+
+  &:has(> .popover) .Lightbox-header {
+    opacity: 1;
+  }
+
+  .Lightbox-navbutton {
+    opacity: 0;
+    transition: opacity 0.5s ease;
+
+    &:hover {
+      opacity: 1;
+    }
+  }
+}
+
+// switches for touch only, such as swipe navigation, and for the mouse only
+.Lightbox:not(.inzlb-touch) .inzlb-option-touch,
+.Lightbox.inzlb-touch .inzlb-option-desktop {
   display: none;
 }

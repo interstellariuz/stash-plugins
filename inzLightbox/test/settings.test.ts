@@ -26,6 +26,7 @@ test("parseSettings: defaults", () => {
   assert.equal(s.comfortFit, false);
   assert.equal(s.aimUpper, false);
   assert.equal(s.changeBySwipe, false);
+  assert.equal(s.barsOnHover, false);
 });
 
 test("parseSettings: comfort fit and aim", () => {
@@ -34,6 +35,7 @@ test("parseSettings: comfort fit and aim", () => {
   // 1.2.0's key, until the new one is set
   assert.equal(parseSettings({ swipeNav: true }).changeBySwipe, true);
   assert.equal(parseSettings({ swipeNav: true, changeBySwipe: false }).changeBySwipe, false);
+  assert.equal(parseSettings({ barsOnHover: true }).barsOnHover, true);
   assert.equal(s.comfortFit, true);
   assert.equal(s.aimUpper, true);
   assert.equal(s.keys.has("KeyV"), false);

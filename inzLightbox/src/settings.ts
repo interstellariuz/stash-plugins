@@ -18,6 +18,8 @@ export type Action =
 
 export interface Settings {
   autoFullscreen: boolean;
+  /** desktop: header and footer over the photo, shown while the mouse is on them */
+  barsOnHover: boolean;
   remember: boolean;
   smooth: boolean;
   indicator: boolean;
@@ -105,6 +107,7 @@ export function parseSettings(raw: Record<string, unknown>): Settings {
   }
   return {
     autoFullscreen: raw.autoFullscreen === true,
+    barsOnHover: raw.barsOnHover === true,
     remember: raw.disableRememberZoom !== true,
     smooth: raw.disableSmoothZoom !== true,
     indicator: raw.hideZoomIndicator !== true,
