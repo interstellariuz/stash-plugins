@@ -1,0 +1,33 @@
+name: INZ Videoplayer
+description: "PotPlayer-style mouse zoom and pan (Ctrl + drag a rectangle, Alt + drag), a fit mode button (fit, crop, 100%) and, on touch, an MX Player-style layer for the scene player: buttons in a top bar, crop on opening, fullscreen that keeps the orientation, a rotate button and swipe to seek with a preview."
+version: 2.0.0
+
+ui:
+  javascript:
+    - index.js
+  css:
+    - index.css
+
+# Touch settings; a mouse sees none of them. Stash shows an unset BOOLEAN as off,
+# so the ones on by default are written once when unset.
+settings:
+  cropOnTouch:
+    displayName: Open in Crop on touch
+    description: "Touch: every scene opens in Crop, and the fit mode button changes the current scene only. Off: the last fit mode picked is used for every scene, as with a mouse. On by default."
+    type: BOOLEAN
+  keepOrientation:
+    displayName: Fullscreen keeps the orientation
+    description: "Touch: entering fullscreen locks the orientation the screen is in, so a phone held upright stays upright instead of turning to landscape; the rotate button turns it. Off: Stash's own handling. On by default."
+    type: BOOLEAN
+  seekPreview:
+    displayName: Seek preview
+    description: "Touch: a picture of the target time above it while swiping to seek, from the scene's scrubber sprite. On by default."
+    type: BOOLEAN
+  seekPreviewFrame:
+    displayName: Seek preview from the video
+    description: "The preview shows the video's own frame, read by a second muted copy of the stream, instead of the scrubber sprite. Direct streams only; a transcoded stream keeps the sprite. Uses more bandwidth. Off by default."
+    type: BOOLEAN
+  swipeSeek:
+    displayName: Swipe to seek
+    description: "Touch: a horizontal swipe on the player seeks, right forward and left back, 120 seconds per player width, showing the target time and the change. On by default."
+    type: BOOLEAN
