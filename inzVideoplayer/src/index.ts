@@ -1,15 +1,16 @@
 /**
  * INZ Videoplayer: PotPlayer-style mouse zoom and pan for the scene player, and an
- * MX Player-style touch layer.
+ * MX Player-style layer for mobile devices.
  *
  *   - Ctrl + drag right and down: zoom into the rectangle, fitted by its larger side;
  *     any other direction resets to the fit mode.
  *   - Alt + drag: move the video freely, off screen too.
  *   - Fit mode button: fit to screen -> crop -> 100% (one video pixel per screen pixel).
- *   - Touch: the fit and rotate buttons sit in a bar at the top of the player; a scene
+ *   - Mobile: the fit and rotate buttons sit in a bar at the top of the player; a scene
  *     opens in crop; fullscreen keeps the orientation the screen is in; the rotate
- *     button turns it 90 degrees and back; a horizontal swipe seeks, 120 s per player
- *     width, showing the target time, the change and a preview.
+ *     button turns it 90 degrees and back; a horizontal swipe pauses and seeks, 120 s
+ *     per player width, showing the target time, the change and the scrubber sprite's
+ *     picture in place of the video.
  *
  * Works on the DOM like inzLightbox: capture listeners on window run before
  * video.js's own, and the <video> is placed through CSS variables on the player.
@@ -47,6 +48,8 @@ interface Swipe {
   target: number;
   // the horizontal move passed SLOP_TOUCH; the swipe is ours from here on
   seeking: boolean;
+  // paused for the swipe, played again after it
+  wasPlaying: boolean;
 }
 
 type FitMode = "fit" | "crop" | "native";
@@ -93,7 +96,7 @@ const ROTATE_ICON =
   `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M16.48 2.52c3.27 1.55 5.61 4.72 5.97 8.48h1.5C23.44 4.84 18.29 0 12 0l-.66.03 3.81 3.81 1.33-1.32zm-6.25-.77a1.49 1.49 0 0 0-2.12 0L1.75 8.11a1.49 1.49 0 0 0 0 2.12l12.02 12.02c.59.59 1.54.59 2.12 0l6.36-6.36c.59-.59.59-1.54 0-2.12L10.23 1.75zm4.6 19.44L2.81 9.17l6.36-6.36 12.02 12.02-6.36 6.36zm-7.31.29C4.25 19.94 1.91 16.76 1.55 13H.05C.56 19.16 5.71 24 12 24l.66-.03-3.81-3.81-1.33 1.32z"/></svg>`;
 
 const found = document.getElementsByClassName("video-js");
-const touchQuery = matchMedia("(pointer: coarse)");
+const mobileQuery = matchMedia("(pointer: coarse)");
 let settings = parseSettings({});
 let player: HTMLElement | null = null;
 let view: View = IDENTITY;
@@ -112,7 +115,7 @@ let toast: HTMLElement | null = null;
 let toastTimer: number | undefined;
 let resize: ResizeObserver | null = null;
 
-// the remembered fit mode; on touch with cropOnTouch each scene starts in crop instead
+// the remembered fit mode; on mobile with cropOnMobile each scene starts in crop instead
 let storedFit: FitMode = loadFit();
 let fitMode: FitMode = storedFit;
 
@@ -120,6 +123,7 @@ let fitMode: FitMode = storedFit;
 // orientation is left to Stash. Asked for by the rotate button before fullscreen.
 let session: { orient: Orient | null } | null = null;
 let pendingOrient: Orient | null = null;
+let holdTimer: number | undefined;
 let lockOrig: ((o: string) => Promise<void>) | null = null;
 
 /* ---------------------------------------------------------------- *
@@ -170,8 +174,9 @@ function isFullscreen(): boolean {
   return !!el && !!player && (el === player || el.contains(player));
 }
 
-function isTouch(): boolean {
-  return touchQuery.matches;
+// phones and tablets: a finger is the pointer
+function isMobile(): boolean {
+  return mobileQuery.matches;
 }
 
 function currentOrient(): Orient {
@@ -313,13 +318,13 @@ function showToast(text: string): void {
 }
 
 /* ---------------------------------------------------------------- *
- * Buttons: in the control bar for a mouse, in a top bar on touch
+ * Buttons: in the control bar for a mouse, in a top bar on mobile
  * ---------------------------------------------------------------- */
 
 function orientSupported(): boolean {
   const so = screen.orientation as any;
   // desktop browsers have lock() but always refuse it
-  return typeof so?.lock === "function" && isTouch();
+  return typeof so?.lock === "function" && isMobile();
 }
 
 function makeButton(cls: string, onPress: () => void): HTMLButtonElement {
@@ -339,7 +344,7 @@ function makeButton(cls: string, onPress: () => void): HTMLButtonElement {
 function ensureButtons(): void {
   const p = player;
   if (!p) return;
-  if (isTouch()) {
+  if (isMobile()) {
     p.querySelector(".vjs-control-bar .inzvp-fit-button")?.remove();
     if (p.querySelector(":scope > .inzvp-topbar")) return;
     const top = document.createElement("div");
@@ -378,9 +383,9 @@ function labelButtons(force = false): void {
   }
 }
 
-// touch: crop for every scene, the button changing the current one only
+// mobile: crop for every scene, the button changing the current one only
 function cropPerScene(): boolean {
-  return isTouch() && settings.cropOnTouch;
+  return isMobile() && settings.cropOnMobile;
 }
 
 function cycleFit(): void {
@@ -428,6 +433,13 @@ function lock(o: Orient, announceFailure: boolean): void {
 function applyOrient(): void {
   const o = sessionOrient();
   if (o) lock(o, false);
+}
+
+// now, and again once whatever unlocked it has had its turn
+function holdOrient(): void {
+  applyOrient();
+  clearTimeout(holdTimer);
+  holdTimer = window.setTimeout(applyOrient, 400);
 }
 
 function toggleOrient(): void {
@@ -485,7 +497,11 @@ function guardOrientation(): void {
     return;
   }
   so.addEventListener("change", (e: Event) => {
-    if (session?.orient && isFullscreen()) return;
+    if (session?.orient && isFullscreen()) {
+      // something else turned the screen: back to the held orientation
+      if (currentOrient() !== session.orient) applyOrient();
+      return;
+    }
     handler?.call(so, e);
   });
 }
@@ -624,7 +640,7 @@ function onTouchStart(e: TouchEvent): void {
   // a second finger: not a swipe
   if (swipe) endSwipe(false);
   const p = player;
-  if (!p || !settings.swipeSeek || e.touches.length !== 1) return;
+  if (!p || e.touches.length !== 1) return;
   const t = e.target;
   if (!(t instanceof Element) || !p.contains(t) || t.closest(SWIPE_EXCLUDE) || isVr()) return;
   const v = video();
@@ -633,7 +649,16 @@ function onTouchStart(e: TouchEvent): void {
   const touch = e.touches[0];
   const start = currentTime();
   // video.js still gets the touchstart: a touch that never becomes a swipe is its tap
-  swipe = { id: touch.identifier, x0: touch.clientX, y0: touch.clientY, start, duration: d, target: start, seeking: false };
+  swipe = {
+    id: touch.identifier,
+    x0: touch.clientX,
+    y0: touch.clientY,
+    start,
+    duration: d,
+    target: start,
+    seeking: false,
+    wasPlaying: false,
+  };
 }
 
 function onTouchMove(e: TouchEvent): void {
@@ -652,8 +677,10 @@ function onTouchMove(e: TouchEvent): void {
       return;
     }
     s.seeking = true;
+    s.wasPlaying = !paused();
+    if (s.wasPlaying) pause();
     const v = video();
-    if (settings.seekPreview && v) preview.prepare(v.currentSrc || v.src, settings.seekPreviewFrame);
+    if (settings.seekPreview && v) preview.prepare(v.currentSrc || v.src);
     p.classList.add("inzvp-seeking");
   }
   if (e.cancelable) e.preventDefault();
@@ -681,14 +708,37 @@ function endSwipe(commit: boolean): void {
   player?.classList.remove("inzvp-seeking");
   seekBox?.remove();
   seekBox = null;
-  if (!s?.seeking || !commit) return;
-  // one seek, through video.js: Stash's transcodes reload the stream on each
-  const p = vjs();
-  if (p) p.currentTime(s.target);
-  else {
-    const v = video();
-    if (v) v.currentTime = s.target;
+  preview.hide();
+  if (!s?.seeking) return;
+  if (commit) {
+    // one seek, through video.js: Stash's transcodes reload the stream on each
+    const p = vjs();
+    if (p) p.currentTime(s.target);
+    else {
+      const v = video();
+      if (v) v.currentTime = s.target;
+    }
   }
+  if (s.wasPlaying) play();
+}
+
+function paused(): boolean {
+  const p = vjs();
+  return p ? p.paused() : video()?.paused ?? true;
+}
+
+function pause(): void {
+  const p = vjs();
+  if (p) p.pause();
+  else video()?.pause();
+}
+
+function play(): void {
+  const p = vjs();
+  // a refused play (no user gesture, say) leaves it paused, nothing more
+  Promise.resolve()
+    .then(() => (p ? p.play() : video()?.play()))
+    .catch(() => undefined);
 }
 
 function drawSeek(s: Swipe): void {
@@ -697,13 +747,12 @@ function drawSeek(s: Swipe): void {
   if (!seekBox || !seekBox.isConnected) {
     seekBox = document.createElement("div");
     seekBox.className = "inzvp-seek";
-    seekBox.innerHTML =
-      `<div class="inzvp-seek-preview" hidden></div><div class="inzvp-seek-time"></div><div class="inzvp-seek-delta"></div>`;
+    seekBox.innerHTML = `<div class="inzvp-seek-time"></div><div class="inzvp-seek-delta"></div>`;
     p.appendChild(seekBox);
   }
-  const box = seekBox.querySelector<HTMLElement>(".inzvp-seek-preview")!;
-  if (settings.seekPreview) preview.render(box, s.target, p.clientWidth);
-  else box.hidden = true;
+  const v = video();
+  if (settings.seekPreview && v) preview.render(p, v, s.target, v.videoWidth ? v.videoWidth / v.videoHeight : null);
+  else preview.hide();
   seekBox.querySelector(".inzvp-seek-time")!.textContent = formatTime(s.target);
   seekBox.querySelector(".inzvp-seek-delta")!.textContent = formatDelta(s.target - s.start);
 }
@@ -721,8 +770,7 @@ function onLoadStart(e: Event): void {
     sceneKey = key;
     startScene();
   }
-  // mobile-ui unlocks on "ended"; the next scene in fullscreen gets the lock back
-  applyOrient();
+  holdOrient();
 }
 
 function startScene(): void {
@@ -734,7 +782,16 @@ function startScene(): void {
 
 // the fit mode needs the video's size, unknown at loadstart
 function onMetadata(e: Event): void {
-  if (e.target === video()) apply(custom ? view : modeView());
+  if (e.target !== video()) return;
+  apply(custom ? view : modeView());
+  holdOrient();
+}
+
+// Starting, pausing and ending playback lose the lock: mobile-ui unlocks on
+// "ended", and Chrome's own fullscreen video rotation locks to the video's shape
+// once its size is known, which with Stash's preload "none" is the first play.
+function onPlayState(e: Event): void {
+  if (e.target === video()) holdOrient();
 }
 
 /* ---------------------------------------------------------------- *
@@ -754,11 +811,15 @@ const LISTENERS: [string, (e: any) => void][] = [
   ["touchcancel", onTouchEnd],
   ["loadstart", onLoadStart],
   ["loadedmetadata", onMetadata],
+  ["play", onPlayState],
+  ["playing", onPlayState],
+  ["pause", onPlayState],
+  ["ended", onPlayState],
 ];
 const LISTEN = { capture: true, passive: false };
 
 function syncClasses(): void {
-  player?.classList.toggle("inzvp-swipe", isTouch() && settings.swipeSeek);
+  player?.classList.toggle("inzvp-swipe", isMobile());
 }
 
 function attach(el: HTMLElement): void {
@@ -787,6 +848,7 @@ function detach(): void {
   resize?.disconnect();
   resize = null;
   clearTimeout(toastTimer);
+  clearTimeout(holdTimer);
   toast = null;
   preview.reset();
   player = null;
@@ -813,7 +875,7 @@ function onDomChange(): void {
   if (el) attach(el);
 }
 
-// a hybrid device switching between mouse and touch moves the buttons
+// a hybrid device switching between mouse and finger moves the buttons
 function onPointerKind(): void {
   if (!player) return;
   player.querySelectorAll(".inzvp-fit-button, .inzvp-topbar").forEach((b) => b.remove());
@@ -835,6 +897,6 @@ watchPluginConfig(PLUGIN_ID, (raw) => {
 
 wrapLock();
 guardOrientation();
-touchQuery.addEventListener("change", onPointerKind);
+mobileQuery.addEventListener("change", onPointerKind);
 new MutationObserver(onDomChange).observe(document.body, { childList: true, subtree: true });
 onDomChange();

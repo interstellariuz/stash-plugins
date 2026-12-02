@@ -398,8 +398,8 @@ own zoom stays at 1; `Z` and `X` take its place.
 
 ### inz-videoplayer — *INZ Videoplayer*
 
-PotPlayer's mouse zoom and pan and a fit mode button for the scene player, and on touch
-screens an MX Player-style layer: buttons in a bar at the top, crop on opening, fullscreen
+PotPlayer's mouse zoom and pan and a fit mode button for the scene player, and on phones
+and tablets an MX Player-style layer: buttons in a bar at the top, crop on opening, fullscreen
 that keeps the orientation, a rotate button and swipe to seek. UI only, no backend.
 
 Formerly *INZ Video Zoom* (`inzVideoZoom`). The id changed with the name, so Stash sees a
@@ -411,7 +411,7 @@ remembered by the old one is carried over.
 | `Ctrl` + drag right and down         | Zoom into the rectangle                                        |
 | `Ctrl` + drag up or left (any part)  | Reset zoom and position to the fit mode                        |
 | `Alt` + drag                         | Move the video, at any zoom, off screen too                    |
-| Swipe left or right (touch)          | Seek, right forward, 120 seconds per player width              |
+| Swipe left or right (mobile)         | Seek, right forward, 120 seconds per player width              |
 
 - The rectangle is fitted **by its larger side**: all of it stays visible, centred. A
   rectangle drawn on a zoomed video zooms further, until one video pixel covers 8×8
@@ -451,14 +451,14 @@ filled inset (crop), or with a square inset (100%).
   reset returns to it.
 - With a mouse the choice is remembered in the browser (localStorage) for every scene.
 
-#### Touch
+#### Mobile
 
-On a touch screen (`pointer: coarse`) the control bar has no room to spare, so the fit
+On a phone or tablet (`pointer: coarse`) the control bar has no room to spare, so the fit
 mode button and the rotate button sit in a bar at the **top right** of the player, shown
 and hidden together with the control bar (a tap), as in MX Player.
 
 - **Crop on opening.** Every scene opens in *Crop*; the fit mode button changes the
-  current scene only. With *Open in Crop on touch* off, the last mode picked applies to
+  current scene only. With *Open in Crop on mobile* off, the last mode picked applies to
   every scene, as with a mouse.
 - **Fullscreen keeps the orientation.** Stash turns a landscape video to landscape on
   entering fullscreen. Here entering fullscreen locks the orientation the screen is in, so
@@ -469,37 +469,39 @@ and hidden together with the control bar (a tap), as in MX Player.
 - **Rotate button.** Turns the screen 90° and back: it locks the orientation opposite the
   current one. Outside fullscreen it enters fullscreen in that orientation, so one tap
   gives landscape fullscreen. The lock lasts until fullscreen is left; the icon is blue
-  while it holds. Shown only where the browser can lock the orientation: Android Chrome
+  while it holds. Starting, pausing and ending playback do not undo it: the lock is set
+  again on each, and the screen is turned back if something else turned it (Chrome
+  rotates fullscreen video to its own shape once the video's size is known, which with
+  Stash's lazy loading is the first play). Shown only where the browser can lock the orientation: Android Chrome
   and the like. iOS cannot, and has no button.
-- **Swipe to seek.** A horizontal swipe anywhere on the picture seeks: right forward,
-  left back, 120 seconds for the full width of the player. While swiping, the middle of
-  the player shows the target time `hh:mm:ss` and below it the change `[+hh:mm:ss]`; the
-  seek happens once, on release, and playing or paused stays as it was. A vertical swipe
-  scrolls the page, a tap still shows or hides the controls, a second finger cancels.
-- **Seek preview.** Above the time, a picture of the target time from the scene's
-  scrubber sprite (the one Stash shows over the seek bar). Without a generated sprite only
-  the time shows. *Seek preview from the video* shows the video's own frame instead, read
-  by a second, muted copy of the stream that seeks along — more accurate, more bandwidth,
-  and for direct streams only: a transcoded stream keeps the sprite.
+- **Swipe to seek.** Always on. A horizontal swipe anywhere on the picture seeks: right
+  forward, left back, 120 seconds for the full width of the player. The video pauses for
+  the swipe; the middle of the player shows the target time `hh:mm:ss` and below it the
+  change `[+hh:mm:ss]`. The seek happens once, on release, and a video that was playing
+  plays on from there. A vertical swipe scrolls the page, a tap still shows or hides the
+  controls, a second finger cancels (and playing resumes where it was).
+- **Seek preview.** While swiping, the picture of the target time from the scene's
+  scrubber sprite (the one Stash shows over the seek bar) takes the video's place: the
+  whole frame, with the video's proportions, fit mode and zoom, so crop stays crop. The
+  sprite is low resolution, so the picture is soft. Without a generated sprite only the
+  time shows.
 
 #### Settings
 
-All under Settings → Plugins, and all about touch; a mouse is not affected.
+All under Settings → Plugins, and all about phones and tablets; a mouse is not affected.
 
 | Setting                              | Default |
 | ------------------------------------ | ------- |
-| Open in Crop on touch                | on      |
+| Open in Crop on mobile               | on      |
 | Fullscreen keeps the orientation     | on      |
-| Swipe to seek                        | on      |
 | Seek preview                         | on      |
-| Seek preview from the video          | off     |
 
 Stash shows a setting that was never saved as off, so the ones on by default are written
 once when the plugin first loads.
 
 #### How it hooks in
 
-Same approach as inz-lightbox: capture listeners on `window` take mouse and touch gestures
+Same approach as inz-lightbox: capture listeners on `window` take mouse and finger gestures
 before video.js does, and the `<video>` is placed through CSS variables on the player. The
 position is a fraction of the player box, so `translate()` percentages carry it through any
 resize. The buttons are plain DOM: inserted into the control bar before
@@ -509,14 +511,17 @@ player object (`element.player`), since Stash's transcodes reload the stream fro
 offset. It depends on these class names: `VideoPlayer`, `video-js`, `vjs-tech`,
 `vjs-control-bar`, `vjs-fullscreen-control`, `vjs-has-started`, `vjs-user-inactive`,
 `vjs-playing`, `vjs-menu`, `vjs-modal-dialog`, `vjs-button`, `vjs-big-button-group`. The
-scene is recognised by the `/scene/<id>/` part of the stream URL, and the sprite is read
-from `/scene/<id>/vtt/thumbs` next to it.
+scene is recognised by the `/scene/<id>/` part of the stream URL. The sprite's VTT is read
+from `/scene/<id>/vtt/thumbs` next to it; it names its image `<hash>_sprite.jpg`, which
+Stash serves from `/scene/`, where its own VTT URL (`/scene/<hash>_thumbs.vtt`) puts it.
+The preview is a sibling of `vjs-tech` with the same transform.
 
 Orientation: videojs-mobile-ui locks landscape on entering fullscreen and leaves
 fullscreen when the phone turns upright. While the plugin holds an orientation in
 fullscreen, `screen.orientation.lock` is wrapped so mobile-ui's calls lock that one
 instead (the screen never turns there and back), and its `screen.orientation.onchange`
-handler is held off.
+handler is held off. The lock is set again on `loadstart`, `loadedmetadata`, `play`,
+`playing`, `pause` and `ended`, at once and 400 ms later.
 
 #### Requirements
 

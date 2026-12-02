@@ -6,21 +6,17 @@
 export const PLUGIN_ID = "inzVideoplayer";
 
 export interface Settings {
-  /** touch: entering fullscreen locks the orientation the screen is in */
+  /** mobile: entering fullscreen locks the orientation the screen is in */
   keepOrientation: boolean;
-  /** touch: every scene opens in crop; the fit button changes the current scene only */
-  cropOnTouch: boolean;
-  /** touch: a horizontal swipe seeks */
-  swipeSeek: boolean;
-  /** a picture above the time while seeking */
+  /** mobile: every scene opens in crop; the fit button changes the current scene only */
+  cropOnMobile: boolean;
+  /** the sprite's picture over the video while swiping to seek */
   seekPreview: boolean;
-  /** the picture is the video's own frame rather than Stash's scrubber sprite */
-  seekPreviewFrame: boolean;
 }
 
 // On by default. Stash shows an unset BOOLEAN as off, so missingDefaults()
 // gives the values to write once, which makes its checkboxes agree.
-const DEFAULT_ON = ["keepOrientation", "cropOnTouch", "swipeSeek", "seekPreview"] as const;
+const DEFAULT_ON = ["keepOrientation", "cropOnMobile", "seekPreview"] as const;
 
 function flag(raw: Record<string, unknown>, name: string, fallback: boolean): boolean {
   return typeof raw[name] === "boolean" ? (raw[name] as boolean) : fallback;
@@ -36,9 +32,7 @@ export function missingDefaults(raw: Record<string, unknown>): Record<string, bo
 export function parseSettings(raw: Record<string, unknown>): Settings {
   return {
     keepOrientation: flag(raw, "keepOrientation", true),
-    cropOnTouch: flag(raw, "cropOnTouch", true),
-    swipeSeek: flag(raw, "swipeSeek", true),
+    cropOnMobile: flag(raw, "cropOnMobile", true),
     seekPreview: flag(raw, "seekPreview", true),
-    seekPreviewFrame: flag(raw, "seekPreviewFrame", false),
   };
 }

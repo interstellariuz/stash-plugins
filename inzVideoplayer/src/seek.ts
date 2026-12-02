@@ -39,23 +39,40 @@ export function formatDelta(seconds: number): string {
   return `[${whole < 0 ? "-" : "+"}${formatTime(Math.abs(whole))}]`;
 }
 
+export interface SpriteSource {
+  /** the scene's sprite VTT */
+  vtt: string;
+  /** what its image names resolve against */
+  base: string;
+  apikey: string | null;
+}
+
 /**
  * The scene's sprite VTT, next to its stream: /scene/<id>/stream... becomes
  * /scene/<id>/vtt/thumbs, keeping any path prefix and the apikey parameter.
+ * Its images are named <hash>_sprite.jpg and served from /scene/, where
+ * Stash's own VTT URL (/scene/<hash>_thumbs.vtt) puts them.
  */
-export function thumbsUrl(streamSrc: string): string | null {
+export function spriteSource(streamSrc: string): SpriteSource | null {
   let url: URL;
   try {
     url = new URL(streamSrc);
   } catch {
     return null;
   }
-  const m = /^(.*\/scene\/\d+)\//.exec(url.pathname);
+  const m = /^(.*\/scene\/)(\d+)\//.exec(url.pathname);
   if (!m) return null;
-  const out = new URL(`${m[1]}/vtt/thumbs`, url.origin);
-  const key = url.searchParams.get("apikey");
-  if (key) out.searchParams.set("apikey", key);
-  return out.toString();
+  const apikey = url.searchParams.get("apikey");
+  return {
+    vtt: withKey(new URL(`${m[1]}${m[2]}/vtt/thumbs`, url.origin), apikey),
+    base: new URL(m[1], url.origin).toString(),
+    apikey,
+  };
+}
+
+function withKey(url: URL, apikey: string | null): string {
+  if (apikey) url.searchParams.set("apikey", apikey);
+  return url.toString();
 }
 
 function parseTimestamp(text: string): number | null {
@@ -65,8 +82,11 @@ function parseTimestamp(text: string): number | null {
   return Number(m[1] ?? 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) + ms / 1000;
 }
 
-/** Cues of a sprite VTT: "a --> b" followed by "<image>#xywh=x,y,w,h", image resolved against base. */
-export function parseThumbsVtt(text: string, base: string): Cue[] {
+/**
+ * Cues of a sprite VTT: "a --> b" followed by "<image>#xywh=x,y,w,h", the image
+ * resolved against base and given the apikey when there is one.
+ */
+export function parseThumbsVtt(text: string, base: string, apikey: string | null = null): Cue[] {
   const cues: Cue[] = [];
   const lines = text.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
@@ -78,7 +98,7 @@ export function parseThumbsVtt(text: string, base: string): Cue[] {
     if (start === null || end === null || !def) continue;
     let url: string;
     try {
-      url = new URL(def[1], base).toString();
+      url = withKey(new URL(def[1], base), apikey);
     } catch {
       continue;
     }
@@ -99,13 +119,4 @@ export function cueAt(cues: Cue[], t: number): Cue | null {
     else hi = mid - 1;
   }
   return cues[lo];
-}
-
-/** A file served as is, where a second video element can seek freely; not a live transcode. */
-export function isDirectStream(src: string): boolean {
-  try {
-    return /\/stream$/.test(new URL(src).pathname);
-  } catch {
-    return false;
-  }
 }

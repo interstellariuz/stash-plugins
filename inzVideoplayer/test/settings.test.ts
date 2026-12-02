@@ -4,28 +4,16 @@ import { test } from "node:test";
 import { missingDefaults, parseSettings } from "../src/settings";
 
 test("parseSettings: defaults", () => {
-  assert.deepEqual(parseSettings({}), {
-    keepOrientation: true,
-    cropOnTouch: true,
-    swipeSeek: true,
-    seekPreview: true,
-    seekPreviewFrame: false,
-  });
+  assert.deepEqual(parseSettings({}), { keepOrientation: true, cropOnMobile: true, seekPreview: true });
 });
 
 test("parseSettings: set values win, non-booleans are ignored", () => {
-  const s = parseSettings({ keepOrientation: false, seekPreviewFrame: true, swipeSeek: "no" });
+  const s = parseSettings({ keepOrientation: false, seekPreview: "no" });
   assert.equal(s.keepOrientation, false);
-  assert.equal(s.seekPreviewFrame, true);
-  assert.equal(s.swipeSeek, true);
+  assert.equal(s.seekPreview, true);
 });
 
 test("missingDefaults: only the default-on settings not yet set", () => {
-  assert.deepEqual(missingDefaults({}), {
-    keepOrientation: true,
-    cropOnTouch: true,
-    swipeSeek: true,
-    seekPreview: true,
-  });
-  assert.deepEqual(missingDefaults({ keepOrientation: false, cropOnTouch: true, swipeSeek: true, seekPreview: false }), {});
+  assert.deepEqual(missingDefaults({}), { keepOrientation: true, cropOnMobile: true, seekPreview: true });
+  assert.deepEqual(missingDefaults({ keepOrientation: false, cropOnMobile: true, seekPreview: false }), {});
 });

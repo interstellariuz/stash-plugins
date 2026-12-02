@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cueAt, formatDelta, formatTime, isDirectStream, parseThumbsVtt, seekTarget, thumbsUrl } from "../src/seek";
+import { cueAt, formatDelta, formatTime, parseThumbsVtt, seekTarget, spriteSource } from "../src/seek";
 
 test("seekTarget: 120 s per width, right forward, clamped to the video", () => {
   assert.equal(seekTarget(100, 500, 1000, 3600), 160);
@@ -27,14 +27,19 @@ test("formatDelta: signed, in brackets", () => {
   assert.equal(formatDelta(3661), "[+01:01:01]");
 });
 
-test("thumbsUrl: next to the stream, prefix and apikey kept", () => {
-  assert.equal(thumbsUrl("http://h:9999/scene/12/stream"), "http://h:9999/scene/12/vtt/thumbs");
-  assert.equal(
-    thumbsUrl("https://h/stash/scene/7/stream.mp4?resolution=ORIGINAL&apikey=k1&start=30"),
-    "https://h/stash/scene/7/vtt/thumbs?apikey=k1"
-  );
-  assert.equal(thumbsUrl("http://h/image/3/thumbnail"), null);
-  assert.equal(thumbsUrl("not a url"), null);
+test("spriteSource: the VTT next to the stream, images from /scene/, prefix and apikey kept", () => {
+  assert.deepEqual(spriteSource("http://h:9999/scene/12/stream"), {
+    vtt: "http://h:9999/scene/12/vtt/thumbs",
+    base: "http://h:9999/scene/",
+    apikey: null,
+  });
+  assert.deepEqual(spriteSource("https://h/stash/scene/7/stream.mp4?resolution=ORIGINAL&apikey=k1&start=30"), {
+    vtt: "https://h/stash/scene/7/vtt/thumbs?apikey=k1",
+    base: "https://h/stash/scene/",
+    apikey: "k1",
+  });
+  assert.equal(spriteSource("http://h/image/3/thumbnail"), null);
+  assert.equal(spriteSource("not a url"), null);
 });
 
 test("parseThumbsVtt: cues with sprite tiles, images resolved against the VTT", () => {
@@ -53,12 +58,14 @@ test("parseThumbsVtt: cues with sprite tiles, images resolved against the VTT", 
     "00:00:20.000 --> 00:00:25.000",
     "no tile here",
   ].join("\r\n");
-  const cues = parseThumbsVtt(vtt, "http://h/scene/1/vtt/thumbs");
+  const cues = parseThumbsVtt(vtt, "http://h/scene/");
   assert.equal(cues.length, 3);
-  assert.deepEqual(cues[0], { start: 0, end: 5, url: "http://h/scene/1/vtt/abc_sprite.jpg", x: 0, y: 0, w: 160, h: 90 });
+  // Stash names the image <hash>_sprite.jpg and serves it at /scene/<hash>_sprite.jpg
+  assert.deepEqual(cues[0], { start: 0, end: 5, url: "http://h/scene/abc_sprite.jpg", x: 0, y: 0, w: 160, h: 90 });
   assert.equal(cues[1].x, 160);
   assert.equal(cues[2].start, 3600.5);
   assert.equal(cues[2].url, "http://h/x/other.jpg");
+  assert.equal(parseThumbsVtt(vtt, "http://h/scene/", "k1")[0].url, "http://h/scene/abc_sprite.jpg?apikey=k1");
   assert.deepEqual(parseThumbsVtt("", "http://h/"), []);
 });
 
@@ -71,11 +78,4 @@ test("cueAt: the cue holding the time, the last one past the end, the first befo
   assert.equal(cueAt(cues, 99)?.x, 10);
   assert.equal(cueAt(cues, -1)?.x, 0);
   assert.equal(cueAt([], 3), null);
-});
-
-test("isDirectStream: the file as is, not a transcode", () => {
-  assert.equal(isDirectStream("http://h/scene/1/stream"), true);
-  assert.equal(isDirectStream("http://h/scene/1/stream?apikey=k"), true);
-  assert.equal(isDirectStream("http://h/scene/1/stream.mp4?start=10"), false);
-  assert.equal(isDirectStream("http://h/scene/1/stream.m3u8"), false);
 });
