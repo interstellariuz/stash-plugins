@@ -2,12 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  aimed,
   clampScale,
   clampView,
+  comfortScale,
   defaultScale,
   fromNorm,
+  sameView,
   scrollAxis,
   stepScale,
+  swipeCommit,
   toNorm,
   visibleCenter,
   zoomAt,
@@ -67,4 +71,57 @@ test("toNorm and fromNorm round-trip", () => {
 test("visibleCenter: the box centre when nothing is visible", () => {
   assert.deepEqual(visibleCenter({ s: 1, x: 5000, y: 5000 }, img, box), { x: 500, y: 400 });
   assert.deepEqual(visibleCenter({ s: 1, x: 0, y: 0 }, { w: 500, h: 400 }, box), { x: 250, y: 200 });
+});
+
+const landscape = { w: 1600, h: 900 };
+const portrait = { w: 900, h: 1600 };
+
+test("defaultScale: fit horizontally fills the height on a portrait screen", () => {
+  assert.equal(defaultScale({ w: 3000, h: 2000 }, portrait, "FIT_X", true), 0.8);
+  assert.equal(defaultScale({ w: 3000, h: 2000 }, portrait, "FIT_X", false), 0.8);
+  assert.equal(defaultScale({ w: 2000, h: 3000 }, landscape, "FIT_X", true), 0.8);
+});
+
+test("comfortScale: same orientation fills the long side, other orientation fit + 10%", () => {
+  // landscape photo on a landscape screen: side margins filled
+  assert.equal(comfortScale({ w: 3000, h: 2000 }, landscape, true), 1600 / 3000);
+  // portrait photo on a landscape screen: fit to screen plus 10%
+  assert.ok(Math.abs(comfortScale({ w: 2000, h: 3000 }, landscape, true) - 0.3 * 1.1) < 1e-12);
+  // portrait photo on a portrait screen: top and bottom filled
+  assert.equal(comfortScale({ w: 2000, h: 3000 }, portrait, true), 1600 / 3000);
+  // landscape photo on a portrait screen
+  assert.ok(Math.abs(comfortScale({ w: 3000, h: 2000 }, portrait, true) - 0.3 * 1.1) < 1e-12);
+  // a panorama already fills the width at fit to screen
+  assert.equal(comfortScale({ w: 4000, h: 1000 }, landscape, true), 0.4);
+});
+
+test("comfortScale: without scale-up, not past 100% and small images stay natural", () => {
+  assert.equal(comfortScale({ w: 1200, h: 800 }, landscape, false), 1);
+  assert.equal(comfortScale({ w: 1000, h: 500 }, landscape, false), 1);
+  assert.equal(comfortScale({ w: 1000, h: 500 }, landscape, true), 1.6);
+});
+
+test("aimed: the middle of the second fifth at the centre, in bounds, centred where it fits", () => {
+  const n = { w: 1000, h: 4000 };
+  // 100%: image y 1200 at box y 400
+  assert.deepEqual(aimed(1, n, box), { s: 1, x: 0, y: 400 - 1200 });
+  // a small overflow keeps the top edge at the top, no empty band
+  assert.deepEqual(aimed(0.25, n, box), { s: 0.25, x: 375, y: 0 });
+  // fits: centred
+  assert.deepEqual(aimed(0.1, n, box), { s: 0.1, x: 450, y: 200 });
+});
+
+test("sameView: tolerates rounding, not a visible change", () => {
+  assert.ok(sameView({ s: 1, x: 10, y: 10 }, { s: 1.001, x: 10.5, y: 9.6 }));
+  assert.ok(!sameView({ s: 1, x: 10, y: 10 }, { s: 1.02, x: 10, y: 10 }));
+  assert.ok(!sameView({ s: 1, x: 10, y: 10 }, { s: 1, x: 12, y: 10 }));
+});
+
+test("swipeCommit: a quarter of the width or a fling the same way", () => {
+  assert.equal(swipeCommit(300, 0, 1000), true);
+  assert.equal(swipeCommit(-200, 0, 1000), false);
+  assert.equal(swipeCommit(-50, -0.6, 1000), true);
+  // flung back against the drag
+  assert.equal(swipeCommit(-200, 0.6, 1000), false);
+  assert.equal(swipeCommit(0, 1, 1000), false);
 });

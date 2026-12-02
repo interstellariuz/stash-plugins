@@ -4,24 +4,30 @@
  * Stash's Lightbox and LightboxImage are not patchable, so this works on the DOM:
  *   - capture listeners on window run before React's root listeners and take wheel,
  *     mouse, pointer and touch input on the lightbox images away from Stash;
- *   - the current image's wrapper is positioned through CSS variables, which the
- *     stylesheet applies with !important over React's inline transform;
+ *   - the current image's wrapper, and its mounted neighbours', are positioned through
+ *     CSS variables, which the stylesheet applies with !important over React's inline
+ *     transform;
  *   - navigation goes back to Stash as synthetic ArrowLeft/ArrowRight keydowns, so
- *     paging, slideshow and chapters stay Stash's own.
+ *     paging, slideshow and chapters stay Stash's own; a touch swipe only moves the
+ *     carousel with a transform on top of Stash's left.
  * Stash's lightbox options are read from its always-rendered hidden inline form.
  */
 
-import { savePluginSetting, watchPluginConfig } from "../../shared/config";
+import { savePluginSettings, watchPluginConfig } from "../../shared/config";
 import {
+  aimed,
   centered,
   clampScale,
   clampView,
+  comfortScale,
   coverScale,
   defaultScale,
   fitScreenScale,
   fromNorm,
+  sameView,
   scrollAxis,
   stepScale,
+  swipeCommit,
   toNorm,
   visibleCenter,
   zoomAt,
@@ -30,9 +36,11 @@ import {
   type View,
 } from "./geometry";
 import { applySettings, PLUGIN_ID, settings, settingsLoaded, type Action } from "./settings";
-import { flushViews, recallView, rememberView } from "./store";
+import { flushViews, recallView, rememberView, type SavedView } from "./store";
 
 type Media = HTMLImageElement | HTMLVideoElement;
+/** Stash's display modes plus the plugin's comfort fit */
+type Mode = DisplayMode | "COMFORT";
 
 const ZOOM_KEY_STEP = 1.15;
 const ZOOM_WHEEL_STEP = 1.1;
@@ -46,15 +54,30 @@ const PINCH_WHEEL_FACTOR = 100;
 const WHEEL_PAN_STEP = 100;
 // exponential approach in log scale: ~95% of the way in ~140 ms
 const ZOOM_TAU = 45;
+const TWEEN_MS = 250;
 const KEY_REPEAT_MS = 80;
 const CLICK_SLOP = 4;
 const CLICK_MS = 250;
 const TAP_SLOP = 10;
 const TAP_MS = 300;
-const TAP_BACK_SHARE = 0.3;
+const DOUBLE_TAP_MS = 300;
+const DOUBLE_TAP_SLOP = 30;
+// double tap zooms to this much of fit to screen, at least filling the screen
+const DOUBLE_TAP_ZOOM = 2.5;
+const SWIPE_SLOP = 10;
+// drag past the last slide moves this share of the finger
+const SWIPE_EDGE_DRAG = 0.3;
+const SWIPE_SAMPLE_MS = 100;
+const SWIPE_MIN_MS = 160;
+const SWIPE_MAX_MS = 320;
+const SWIPE_BACK_MS = 200;
+// Stash renders the new index in a task of its own; past this the swipe springs back
+const SWIPE_NAV_WAIT_MS = 300;
+// Stash's carousel transition (400 ms) and a margin
+const SLIDE_MS = 450;
 const INDICATOR_MS = 800;
 const OPTION_SETTLE_MS = 50;
-// a fullscreen exit this soon after a press came from a button, not from Esc
+// a fullscreen exit this soon after a click came from a button, not from Esc or Back
 const EXIT_BY_CLICK_MS = 1000;
 
 interface Owned {
@@ -65,9 +88,28 @@ interface Owned {
   nat: Size;
   size: Size;
   v: View;
+  /** changed from the opening view */
   touched: boolean;
-  fill?: { step: 1 | 2; prev: View };
+  /** panned or zoomed by the user: placements keep its spot instead of aiming */
+  moved: boolean;
+  /** the Space cycle: the next step, and where it started */
+  fill?: { next: number; prev: View; prevMoved: boolean };
   resize: ResizeObserver;
+}
+
+/** The view an image opens with */
+interface Placement {
+  v: View;
+  touched: boolean;
+  moved: boolean;
+}
+
+/** Zoom relative to fit to screen and the image point at the box centre */
+interface Kept {
+  k: number;
+  cx: number;
+  cy: number;
+  moved: boolean;
 }
 
 interface Point {
@@ -75,7 +117,17 @@ interface Point {
   y: number;
 }
 
+interface Swipe {
+  engaged: boolean;
+  /** the finger's overflow past the image edge */
+  raw: number;
+  /** the carousel's offset: raw, or less of it past the last slide */
+  offset: number;
+  samples: { t: number; x: number }[];
+}
+
 const found = document.getElementsByClassName("Lightbox");
+const touchQuery = matchMedia("(hover: none) and (pointer: coarse)");
 let lb: HTMLElement | null = null;
 let carousel: HTMLElement | null = null;
 let owned: Owned | null = null;
@@ -83,17 +135,23 @@ const awaited = new WeakSet<Media>();
 // zoom relative to the default, carried to the next image when Stash keeps zoom
 // on nav and nothing is remembered
 let carry = 1;
-// the view handed to the next image in keep-view mode: zoom relative to fit to screen
-let kept: { k: number; cx: number; cy: number } | null = null;
+// the view handed to the next image in keep-view mode
+let kept: Kept | null = null;
 const preloaded = new Map<string, HTMLImageElement>();
+// the slide just left keeps its view while it slides out
+let lastReleased: HTMLElement | null = null;
+let releasedTimer: number | undefined;
+let preplaceFrame = 0;
 // mouse input moves the image freely, as Stash's drag does; touch keeps it in bounds
-let freePan = !matchMedia("(hover: none) and (pointer: coarse)").matches;
+let freePan = !touchQuery.matches;
 let fullscreenTried = false;
 let fullscreenPending = false;
 let fullscreenOwned = false;
 let lastPress = -Infinity;
+let saving: Promise<void> = Promise.resolve();
 
 let anim: { target: number; ax: number; ay: number; last: number; frame: number } | null = null;
+let tween: { frame: number } | null = null;
 let wheelLast = -Infinity;
 let wheelGroupSmooth = false;
 let lastKeyZoom = 0;
@@ -101,10 +159,19 @@ let lastKeyZoom = 0;
 let drag: { owner: Owned | null; start: View | null; x0: number; y0: number; t0: number; moved: boolean } | null =
   null;
 let suppressClick = false;
+let pressClosedOptions = false;
 
 let touching = false;
 let touchBase: { owner: Owned; v0: View; p0: Point; d0: number } | null = null;
 let tap: { x: number; y: number; t: number; ok: boolean } | null = null;
+let touchClosedOptions = false;
+let lastTap: { x: number; y: number; t: number } | null = null;
+let tapTimer: number | undefined;
+let swipe: Swipe | null = null;
+let swipeOffset = 0;
+// a committed swipe waiting for Stash to move the carousel
+let settle: { left: string; offset: number; v: number; timer: number } | null = null;
+let swipeTimer: number | undefined;
 
 let indicator: HTMLElement | null = null;
 let indicatorText: Text | null = null;
@@ -170,8 +237,10 @@ function imageKey(m: Media): string {
   }
 }
 
+// The current slide covers the display; the display does not move with the
+// carousel, so a swipe or a slide transition does not shift the point.
 function local(o: Owned, cx: number, cy: number): Point {
-  const r = o.box.getBoundingClientRect();
+  const r = (lb?.querySelector(".Lightbox-display") ?? o.box).getBoundingClientRect();
   return { x: cx - r.left, y: cy - r.top };
 }
 
@@ -200,6 +269,7 @@ function sync(): void {
   const c = lb.querySelector<HTMLElement>(".Lightbox-carousel");
   if (c !== carousel) {
     carouselObserver.disconnect();
+    endSwipe();
     carousel = c;
     if (c) carouselObserver.observe(c, { attributes: true, attributeFilter: ["style"] });
   }
@@ -208,9 +278,13 @@ function sync(): void {
   const index = carousel ? currentIndex(carousel) : 0;
   if (carousel) preload(carousel, index);
   const media = carousel ? mediaIn(carousel.children[index]) : null;
-  if (owned && owned.media === media && media.isConnected) return;
-  release();
-  if (media) take(media);
+  if (!owned || owned.media !== media || !media.isConnected) {
+    // Stash's popover stays open over a new photo otherwise
+    if (owned && owned.media !== media) closeOptions();
+    release();
+    if (media) take(media);
+  }
+  if (carousel) preplace(carousel, index);
 }
 
 /* ---------------------------------------------------------------- *
@@ -281,45 +355,81 @@ function clearPreload(): void {
   preloaded.clear();
 }
 
+function whenLoaded(media: Media): void {
+  if (awaited.has(media)) return;
+  awaited.add(media);
+  media.addEventListener(media instanceof HTMLVideoElement ? "loadedmetadata" : "load", () => sync(), {
+    once: true,
+  });
+}
+
+function keptFrom(o: Owned): Kept {
+  const norm = toNorm(o.v, o.nat, o.size);
+  return { k: o.v.s / fitScreenScale(o.nat, o.size), cx: norm.cx, cy: norm.cy, moved: o.moved };
+}
+
+/** Keep-view takes the current image's view (or the last one's), else the remembered one, else the mode's. */
+function placement(nat: Size, size: Size, key: string, from: Owned | null): Placement {
+  const k = settings.keepView ? (from ? keptFrom(from) : kept) : null;
+  let saved: SavedView | null = null;
+  if (k) {
+    const s = clampScale(k.k * fitScreenScale(nat, size), nat, size);
+    // a spot the user never chose: the aim fits this image's shape better
+    if (!k.moved && settings.aimUpper) return { v: aimed(s, nat, size), touched: true, moved: false };
+    saved = { s, cx: k.cx, cy: k.cy, moved: k.moved };
+  } else if (settings.remember) {
+    saved = recallView(key);
+  }
+  if (saved) return { v: clampView(fromNorm(saved, nat, size), nat, size, freePan), touched: true, moved: saved.moved };
+  return { v: startView(nat, size), touched: false, moved: false };
+}
+
 function take(media: Media): void {
   const nat = naturalSize(media);
   const wrapper = media.parentElement;
   const box = wrapper?.parentElement;
   if (!nat || !wrapper || !box) {
-    if (!awaited.has(media)) {
-      awaited.add(media);
-      media.addEventListener(media instanceof HTMLVideoElement ? "loadedmetadata" : "load", () => sync(), {
-        once: true,
-      });
-    }
+    whenLoaded(media);
     return;
   }
   const size = boxSize(box);
   if (!size) return;
 
   const key = imageKey(media);
-  const k = settings.keepView ? kept : null;
-  const saved = k
-    ? { s: clampScale(k.k * fitScreenScale(nat, size), nat, size), cx: k.cx, cy: k.cy }
-    : settings.remember
-      ? recallView(key)
-      : null;
+  const p = placement(nat, size, key, null);
   const resize = new ResizeObserver(onResize);
-  const o: Owned = {
-    box,
-    wrapper,
-    media,
-    key,
-    nat,
-    size,
-    v: saved ? clampView(fromNorm(saved, nat, size), nat, size, freePan) : startView(nat, size),
-    touched: !!saved,
-    resize,
-  };
+  const o: Owned = { box, wrapper, media, key, nat, size, v: p.v, touched: p.touched, moved: p.moved, resize };
   owned = o;
   box.classList.add("inzlb-owned");
   apply(o, o.v);
   resize.observe(box);
+}
+
+// Neighbours wait at the view they will open with, so they slide in without a jump.
+function preplace(c: HTMLElement, index: number): void {
+  for (const d of [-1, 1]) {
+    const media = mediaIn(c.children[index + d]);
+    const wrapper = media?.parentElement;
+    const box = wrapper?.parentElement;
+    if (!media || !wrapper || !box || box === lastReleased) continue;
+    const nat = naturalSize(media);
+    if (!nat) {
+      whenLoaded(media);
+      continue;
+    }
+    const size = boxSize(box);
+    if (!size) continue;
+    box.classList.add("inzlb-owned");
+    paint(box, wrapper, nat, size, placement(nat, size, imageKey(media), owned).v);
+  }
+}
+
+function schedulePreplace(): void {
+  if (preplaceFrame) return;
+  preplaceFrame = requestAnimationFrame(() => {
+    preplaceFrame = 0;
+    if (lb && carousel) preplace(carousel, currentIndex(carousel));
+  });
 }
 
 // The released box keeps its class and variables, so the image slides out
@@ -330,40 +440,68 @@ function release(): void {
   if (!o) return;
   owned = null;
   o.resize.disconnect();
-  const opts = stashOptions();
-  carry = o.v.s / defaultScale(o.nat, o.size, opts.displayMode, opts.scaleUp);
-  const norm = toNorm(o.v, o.nat, o.size);
-  kept = { k: o.v.s / fitScreenScale(o.nat, o.size), cx: norm.cx, cy: norm.cy };
+  carry = o.v.s / modeScale(o.nat, o.size);
+  kept = keptFrom(o);
+  lastReleased = o.box;
+  clearTimeout(releasedTimer);
+  releasedTimer = window.setTimeout(() => {
+    lastReleased = null;
+    schedulePreplace();
+  }, SLIDE_MS);
   flushViews();
+}
+
+function currentMode(): Mode {
+  return settings.comfortFit ? "COMFORT" : stashOptions().displayMode;
+}
+
+function modeScale(nat: Size, size: Size, mode: Mode = currentMode()): number {
+  const { scaleUp } = stashOptions();
+  return mode === "COMFORT" ? comfortScale(nat, size, scaleUp) : defaultScale(nat, size, mode, scaleUp);
 }
 
 function startView(nat: Size, size: Size): View {
   const opts = stashOptions();
-  let s = defaultScale(nat, size, opts.displayMode, opts.scaleUp);
+  let s = modeScale(nat, size);
   if (!opts.resetZoomOnNav && !settings.remember) s = clampScale(s * carry, nat, size);
-  return clampView(centered(s, nat, size), nat, size);
+  return settings.aimUpper ? aimed(s, nat, size) : clampView(centered(s, nat, size), nat, size);
+}
+
+function paint(box: HTMLElement, wrapper: HTMLElement, nat: Size, size: Size, v: View): void {
+  const st = wrapper.style;
+  st.setProperty("--inzlb-x", `${v.x}px`);
+  st.setProperty("--inzlb-y", `${v.y}px`);
+  st.setProperty("--inzlb-s", `${v.s}`);
+  const movable = freePan || nat.w * v.s > size.w + 0.5 || nat.h * v.s > size.h + 0.5;
+  box.classList.toggle("inzlb-pan", movable);
 }
 
 function apply(o: Owned, v: View): void {
   o.v = v;
-  const st = o.wrapper.style;
-  st.setProperty("--inzlb-x", `${v.x}px`);
-  st.setProperty("--inzlb-y", `${v.y}px`);
-  st.setProperty("--inzlb-s", `${v.s}`);
-  const movable = freePan || o.nat.w * v.s > o.size.w + 0.5 || o.nat.h * v.s > o.size.h + 0.5;
-  o.box.classList.toggle("inzlb-pan", movable);
+  paint(o.box, o.wrapper, o.nat, o.size, v);
 }
 
-/** A user change: clamped, remembered, indicated. */
-function update(v: View, keepFill = false): void {
+/** A change to the current image: clamped, remembered, indicated. */
+function commit(v: View, moved: boolean, keepFill = false): void {
   const o = owned;
   if (!o) return;
   const prevS = o.v.s;
   apply(o, clampView(v, o.nat, o.size, freePan));
   o.touched = true;
+  o.moved = moved;
   if (!keepFill) o.fill = undefined;
-  if (settings.remember) rememberView(o.key, toNorm(o.v, o.nat, o.size));
+  if (settings.remember) rememberView(o.key, { ...toNorm(o.v, o.nat, o.size), moved });
+  if (settings.keepView) schedulePreplace();
   if (o.v.s !== prevS) showIndicator(`${Math.round(o.v.s * 100)}%`);
+}
+
+/** The user's own pan or zoom; one that changes nothing leaves the image unmoved. */
+function update(v: View): void {
+  const o = owned;
+  if (!o) return;
+  const c = clampView(v, o.nat, o.size, freePan);
+  if (c.s === o.v.s && c.x === o.v.x && c.y === o.v.y) return;
+  commit(c, true);
 }
 
 function zoomTo(s: number, ax: number, ay: number): void {
@@ -380,6 +518,19 @@ function onResize(): void {
   const norm = toNorm(o.v, o.nat, o.size);
   o.size = size;
   apply(o, o.touched ? clampView(fromNorm(norm, o.nat, size), o.nat, size, freePan) : startView(o.nat, size));
+  schedulePreplace();
+}
+
+// The display mode changed: the current image takes its opening view.
+function resetCurrent(): void {
+  const o = owned;
+  if (!o) return;
+  stopAnim();
+  o.touched = false;
+  o.moved = false;
+  o.fill = undefined;
+  apply(o, startView(o.nat, o.size));
+  schedulePreplace();
 }
 
 /* ---------------------------------------------------------------- *
@@ -393,6 +544,7 @@ function animateZoom(factor: number, ax: number, ay: number): void {
     zoomTo(stepScale(o.v.s, factor), ax, ay);
     return;
   }
+  if (tween) stopAnim();
   const target = clampScale(stepScale(anim ? anim.target : o.v.s, factor), o.nat, o.size);
   if (anim) {
     Object.assign(anim, { target, ax, ay });
@@ -419,9 +571,45 @@ function step(now: number): void {
   else a.frame = requestAnimationFrame(step);
 }
 
+// A zoom about the one point both views keep in place, or a plain move when the scale stays.
+function animateTo(target: View, moved: boolean): void {
+  const o = owned;
+  if (!o) return;
+  stopAnim();
+  if (!settings.smooth) {
+    commit(target, moved);
+    return;
+  }
+  const from = o.v;
+  const k = target.s / from.s;
+  const still = Math.abs(k - 1) < 1e-3;
+  const ax = still ? 0 : (target.x - from.x * k) / (1 - k);
+  const ay = still ? 0 : (target.y - from.y * k) / (1 - k);
+  const t0 = performance.now();
+  const frame = (now: number) => {
+    if (owned !== o) {
+      tween = null;
+      return;
+    }
+    const p = Math.min(1, (now - t0) / TWEEN_MS);
+    const e = 1 - (1 - p) ** 3;
+    const v =
+      p >= 1
+        ? target
+        : still
+          ? { s: from.s, x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e }
+          : zoomAt(from, from.s * k ** e, ax, ay);
+    commit(v, moved);
+    tween = p < 1 ? { frame: requestAnimationFrame(frame) } : null;
+  };
+  tween = { frame: requestAnimationFrame(frame) };
+}
+
 function stopAnim(): void {
   if (anim) cancelAnimationFrame(anim.frame);
   anim = null;
+  if (tween) cancelAnimationFrame(tween.frame);
+  tween = null;
 }
 
 /* ---------------------------------------------------------------- *
@@ -479,9 +667,10 @@ function retryFullscreen(t: EventTarget | null): void {
   if (fullscreenPending && within(t, ".Lightbox-display")) requestFullscreen();
 }
 
-// With auto fullscreen, Esc closes the lightbox too. The browser takes Esc in
-// fullscreen and only exits it, so the exit itself is the signal; Stash's
-// toggle and close buttons exit right after a press and are left alone.
+// Esc (or Back on a phone) closes the lightbox too. The browser takes them in
+// fullscreen and only exits it, so the exit itself is the signal; Stash's toggle
+// and close buttons exit right after a click and are left alone. On desktop only
+// with auto fullscreen; on touch always, Back is the only way out there.
 function onFullscreenChange(): void {
   const el = document.fullscreenElement;
   if (el) {
@@ -490,17 +679,30 @@ function onFullscreenChange(): void {
   }
   const was = fullscreenOwned;
   fullscreenOwned = false;
-  if (!was || !lb?.isConnected || !settings.autoFullscreen) return;
+  if (!was || !lb?.isConnected || !(settings.autoFullscreen || touchQuery.matches)) return;
   if (performance.now() - lastPress < EXIT_BY_CLICK_MS || document.hidden || !document.hasFocus()) return;
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+}
+
+/* ---------------------------------------------------------------- *
+ * Stash's options popover
+ * ---------------------------------------------------------------- */
+
+// Stash's rootClose waits for a document click, which touch input here never
+// produces and a drag suppresses; its own cog button closes it instead.
+function closeOptions(): boolean {
+  if (!lb?.querySelector(".popover")) return false;
+  lb.querySelector<HTMLButtonElement>(".Lightbox-header-options-icon button")?.click();
+  return true;
 }
 
 /* ---------------------------------------------------------------- *
  * The plugin's own switches in Stash's lightbox options
  * ---------------------------------------------------------------- */
 
-type Switch = "autoFullscreen" | "keepView";
+type Switch = "autoFullscreen" | "keepView" | "comfortFit";
 const SWITCHES: [Switch, string][] = [
+  ["comfortFit", "Comfort fit"],
   ["keepView", "Keep zoom and position on navigation"],
   ["autoFullscreen", "Auto fullscreen"],
 ];
@@ -529,14 +731,32 @@ function buildOption(name: Switch, label: string): HTMLElement {
   const input = wrap.querySelector("input")!;
   input.dataset.inzlb = name;
   input.checked = settings[name];
-  input.addEventListener("change", () => setSwitch(name, input.checked));
+  input.addEventListener("change", () => {
+    if (name !== "comfortFit") {
+      setSwitches({ [name]: input.checked });
+      return;
+    }
+    // a display mode of its own: leaves keep-view as picking Stash's does
+    setSwitches({ comfortFit: input.checked, keepView: false });
+    resetCurrent();
+  });
   return wrap;
 }
 
-function setSwitch(name: Switch, on: boolean): void {
-  settings[name] = on;
+// Saved in one write, and after any write still running.
+function setSwitches(values: Partial<Record<Switch, boolean>>): void {
+  const changed: Partial<Record<Switch, boolean>> = {};
+  for (const [name, on] of Object.entries(values) as [Switch, boolean][]) {
+    if (settings[name] === on) continue;
+    settings[name] = on;
+    changed[name] = on;
+  }
+  if (!Object.keys(changed).length) return;
   syncOptionChecks();
-  savePluginSetting(PLUGIN_ID, name, on).catch((e) => console.error("inzLightbox: save", e));
+  schedulePreplace();
+  saving = saving
+    .then(() => savePluginSettings(PLUGIN_ID, changed))
+    .catch((e) => console.error("inzLightbox: save", e));
 }
 
 function syncOptionChecks(): void {
@@ -545,14 +765,14 @@ function syncOptionChecks(): void {
   });
 }
 
-function setKeepView(on: boolean, announce = true): void {
+function setKeepView(on: boolean): void {
   if (settings.keepView === on) return;
-  setSwitch("keepView", on);
-  if (announce) showIndicator(on ? "Keep zoom: on" : "Keep zoom: off");
+  setSwitches({ keepView: on });
+  showIndicator(on ? "Keep zoom: on" : "Keep zoom: off");
 }
 
 /* ---------------------------------------------------------------- *
- * Input
+ * Mouse and wheel
  * ---------------------------------------------------------------- */
 
 function onWheel(e: WheelEvent): void {
@@ -606,8 +826,20 @@ function onWheel(e: WheelEvent): void {
   });
 }
 
+function suppressNextClick(): void {
+  suppressClick = true;
+  window.setTimeout(() => (suppressClick = false), 0);
+}
+
 function onMouseDown(e: MouseEvent): void {
   retryFullscreen(e.target);
+  // a press beside the open popover only closes it
+  if (e.button === 0 && within(e.target, ".Lightbox-display") && closeOptions()) {
+    e.preventDefault();
+    e.stopPropagation();
+    pressClosedOptions = true;
+    return;
+  }
   if (!isMediaTarget(e.target)) return;
   e.stopPropagation();
   if (e.button !== 0) return;
@@ -645,14 +877,20 @@ function onMouseMove(e: MouseEvent): void {
 }
 
 function onMouseUp(e: MouseEvent): void {
+  if (pressClosedOptions && e.button === 0) {
+    pressClosedOptions = false;
+    e.stopPropagation();
+    // nor navigation, nor Stash's click-to-close beside the photo
+    suppressNextClick();
+    return;
+  }
   const d = drag;
   if (!d || e.button !== 0) return;
   endDrag();
   e.stopPropagation();
   if (d.moved) {
     // a drag ending over the background must not reach Stash's click-to-close
-    suppressClick = true;
-    window.setTimeout(() => (suppressClick = false), 0);
+    suppressNextClick();
     return;
   }
   if (e.timeStamp - d.t0 > CLICK_MS) return;
@@ -662,6 +900,8 @@ function onMouseUp(e: MouseEvent): void {
 }
 
 function onClick(e: MouseEvent): void {
+  // a click, not a press: a press cancelled by Android's Back gesture is none
+  if (e.isTrusted) lastPress = performance.now();
   if (!suppressClick) return;
   suppressClick = false;
   e.preventDefault();
@@ -670,12 +910,13 @@ function onClick(e: MouseEvent): void {
 
 // Stash's own pinch runs on pointer events of the image
 function onPointer(e: PointerEvent): void {
-  if (e.type === "pointerdown") {
-    lastPress = performance.now();
-    retryFullscreen(e.target);
-  }
+  if (e.type === "pointerdown") retryFullscreen(e.target);
   if (isMediaTarget(e.target)) e.stopPropagation();
 }
+
+/* ---------------------------------------------------------------- *
+ * Touch: pan, pinch, swipe, taps
+ * ---------------------------------------------------------------- */
 
 function distance(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
@@ -707,10 +948,18 @@ function onTouchStart(e: TouchEvent): void {
   freePan = false;
   if (!touching) {
     touching = true;
+    // the whole gesture only closes the popover
+    touchClosedOptions = closeOptions();
+    // a slide still running ends where it is going
+    if (settle || swipeTimer !== undefined) endSwipe();
     const t = e.touches[0];
     tap = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, t: e.timeStamp, ok: true } : null;
-  } else if (tap) {
-    tap.ok = false;
+    swipe = { engaged: false, raw: 0, offset: 0, samples: [] };
+  } else {
+    if (tap) tap.ok = false;
+    // a second finger pinches instead
+    if (swipe?.engaged) springBack();
+    swipe = null;
   }
   rebase(e.touches);
 }
@@ -719,6 +968,7 @@ function onTouchMove(e: TouchEvent): void {
   if (!touching) return;
   e.preventDefault();
   e.stopPropagation();
+  if (touchClosedOptions) return;
   const list = e.touches;
   if (!list.length) return;
   if (tap?.ok && (list.length > 1 || Math.hypot(list[0].clientX - tap.x, list[0].clientY - tap.y) > TAP_SLOP)) {
@@ -730,7 +980,9 @@ function onTouchMove(e: TouchEvent): void {
 
   const a = local(o, list[0].clientX, list[0].clientY);
   if (base.d0 === 0) {
-    update({ s: base.v0.s, x: base.v0.x + a.x - base.p0.x, y: base.v0.y + a.y - base.p0.y });
+    const want = { s: base.v0.s, x: base.v0.x + a.x - base.p0.x, y: base.v0.y + a.y - base.p0.y };
+    if (swipe) dragSwipe(swipe, o, want, a.x - base.p0.x, a.y - base.p0.y, e.timeStamp, list[0].clientX);
+    update(want);
     return;
   }
   if (list.length < 2) return;
@@ -755,11 +1007,144 @@ function onTouchEnd(e: TouchEvent): void {
   touchBase = null;
   const t = tap;
   tap = null;
+  const sw = swipe;
+  swipe = null;
   retryFullscreen(e.target);
-  if (e.type === "touchend" && t?.ok && e.timeStamp - t.t < TAP_MS) {
-    nav(t.x < window.innerWidth * TAP_BACK_SHARE ? -1 : 1);
+  if (touchClosedOptions) {
+    touchClosedOptions = false;
+    return;
   }
+  if (sw?.engaged) {
+    if (e.type === "touchend") releaseSwipe(sw, e.timeStamp);
+    else springBack();
+    return;
+  }
+  if (e.type === "touchend" && t?.ok && e.timeStamp - t.t < TAP_MS) onTap(t.x, t.y, e.timeStamp);
 }
+
+// One tap toggles the bars once no second tap follows; two taps zoom.
+function onTap(x: number, y: number, t: number): void {
+  const prev = lastTap;
+  clearTimeout(tapTimer);
+  if (prev && t - prev.t < DOUBLE_TAP_MS && Math.hypot(x - prev.x, y - prev.y) < DOUBLE_TAP_SLOP) {
+    lastTap = null;
+    doubleTap(x, y);
+    return;
+  }
+  lastTap = { x, y, t };
+  tapTimer = window.setTimeout(() => {
+    lastTap = null;
+    lb?.classList.toggle("inzlb-bars-hidden");
+  }, DOUBLE_TAP_MS);
+}
+
+// Zoomed in: back to the opening view; otherwise in towards the tap.
+function doubleTap(cx: number, cy: number): void {
+  const o = owned;
+  if (!o) return;
+  const start = startView(o.nat, o.size);
+  if (o.v.s > start.s * 1.01) {
+    animateTo(start, false);
+    return;
+  }
+  const p = local(o, cx, cy);
+  const s = clampScale(
+    Math.max(coverScale(o.nat, o.size), fitScreenScale(o.nat, o.size) * DOUBLE_TAP_ZOOM),
+    o.nat,
+    o.size
+  );
+  animateTo(clampView(zoomAt(o.v, s, p.x, p.y), o.nat, o.size, freePan), true);
+}
+
+// The part of a one-finger drag the image cannot follow, past its edge, moves the carousel.
+function dragSwipe(sw: Swipe, o: Owned, want: View, mx: number, my: number, t: number, clientX: number): void {
+  const over = want.x - clampView(want, o.nat, o.size, false).x;
+  if (!sw.engaged) {
+    if (Math.abs(over) <= SWIPE_SLOP || Math.abs(mx) <= Math.abs(my)) return;
+    sw.engaged = true;
+    if (tap) tap.ok = false;
+    lb?.classList.remove("inzlb-settle");
+    lb?.classList.add("inzlb-swipe");
+  }
+  // continuous through the slop, so engaging does not jump
+  sw.raw = over > 0 ? Math.max(0, over - SWIPE_SLOP) : Math.min(0, over + SWIPE_SLOP);
+  const c = carousel;
+  const neighbour = c?.children[(c ? currentIndex(c) : 0) + (sw.raw > 0 ? -1 : 1)];
+  sw.offset = neighbour ? sw.raw : sw.raw * SWIPE_EDGE_DRAG;
+  sw.samples.push({ t, x: clientX });
+  while (sw.samples.length > 2 && t - sw.samples[0].t > SWIPE_SAMPLE_MS) sw.samples.shift();
+  setSwipeOffset(sw.offset);
+}
+
+function setSwipeOffset(px: number): void {
+  swipeOffset = px;
+  lb?.style.setProperty("--inzlb-dx", `${px}px`);
+}
+
+function releaseSwipe(sw: Swipe, now: number): void {
+  const first = sw.samples[0];
+  const last = sw.samples[sw.samples.length - 1];
+  // a finger held still before lifting is no fling
+  const v =
+    first && last && last.t > first.t && now - last.t < SWIPE_SAMPLE_MS ? (last.x - first.x) / (last.t - first.t) : 0;
+  const c = carousel;
+  if (!c || !swipeCommit(sw.raw, v, owned?.size.w ?? window.innerWidth)) {
+    springBack();
+    return;
+  }
+  // also past the last slide: Stash wraps or switches the page
+  settle = { left: c.style.left, offset: sw.offset, v, timer: window.setTimeout(springBack, SWIPE_NAV_WAIT_MS) };
+  nav(sw.raw > 0 ? -1 : 1);
+}
+
+// Stash moved the carousel by whole slides: the transform takes that up, so the
+// photos stay where the finger left them, then eases to 0.
+function onCarouselStyle(): void {
+  const c = carousel;
+  const s = settle;
+  if (!c || !s || c.style.left === s.left) return;
+  settle = null;
+  clearTimeout(s.timer);
+  const from = s.offset + ((parseFloat(s.left) - parseFloat(c.style.left)) * window.innerWidth) / 100;
+  const ms = Math.abs(s.v) > 0.01 ? Math.abs(from / s.v) : SWIPE_MAX_MS;
+  slideTo(from, Math.min(SWIPE_MAX_MS, Math.max(SWIPE_MIN_MS, ms)));
+}
+
+function slideTo(from: number, ms: number): void {
+  const l = lb;
+  const c = carousel;
+  if (!l || !c) return;
+  l.classList.remove("inzlb-settle");
+  setSwipeOffset(from);
+  // the start offset is laid out before the transition begins
+  c.getBoundingClientRect();
+  l.style.setProperty("--inzlb-ms", `${Math.round(ms)}ms`);
+  l.classList.add("inzlb-settle");
+  setSwipeOffset(0);
+  clearTimeout(swipeTimer);
+  swipeTimer = window.setTimeout(endSwipe, ms + 50);
+}
+
+function springBack(): void {
+  if (settle) clearTimeout(settle.timer);
+  settle = null;
+  slideTo(swipeOffset, SWIPE_BACK_MS);
+}
+
+function endSwipe(): void {
+  if (settle) clearTimeout(settle.timer);
+  settle = null;
+  clearTimeout(swipeTimer);
+  swipeTimer = undefined;
+  swipeOffset = 0;
+  lb?.classList.remove("inzlb-swipe", "inzlb-settle");
+  lb?.style.removeProperty("--inzlb-dx");
+  lb?.style.removeProperty("--inzlb-ms");
+}
+
+/* ---------------------------------------------------------------- *
+ * Keys
+ * ---------------------------------------------------------------- */
 
 function onKeyDown(e: KeyboardEvent): void {
   if (!lb) return;
@@ -791,16 +1176,19 @@ function setDisplayMode(mode: DisplayMode): void {
   select.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-// Keys zoom about the centre of the visible part of the image, so an image
-// moved off-centre stays where it is.
 function run(action: Action, o: Owned, e: KeyboardEvent): void {
   const { x: cx, y: cy } = visibleCenter(o.v, o.nat, o.size);
-  const scaleTo = (s: number, keepFill = false) => update(zoomAt(o.v, s, cx, cy), keepFill);
+  // Aimed while the user has not moved the image; otherwise about the centre of
+  // its visible part, so an image moved off-centre stays where it is.
+  const target = (s: number) =>
+    settings.aimUpper && !o.moved ? aimed(s, o.nat, o.size) : zoomAt(o.v, s, cx, cy);
   // the mode for every image, and the current one rescaled to it in place
-  const mode = (m: DisplayMode) => {
-    setKeepView(false);
-    setDisplayMode(m);
-    scaleTo(defaultScale(o.nat, o.size, m, stashOptions().scaleUp));
+  const mode = (m: Mode) => {
+    setSwitches({ keepView: false, comfortFit: m === "COMFORT" });
+    if (m !== "COMFORT") setDisplayMode(m);
+    // the whole-image modes start over: the next Z or C aims again
+    if (m === "FIT_XY" || m === "COMFORT") o.moved = false;
+    commit(target(modeScale(o.nat, o.size, m)), o.moved);
     // also when nothing changed, so a repeated key visibly did something
     showIndicator(`${Math.round(o.v.s * 100)}%`);
   };
@@ -823,21 +1211,24 @@ function run(action: Action, o: Owned, e: KeyboardEvent): void {
     case "fitWidth":
       mode("FIT_X");
       break;
+    case "comfortFit":
+      mode("COMFORT");
+      break;
     case "keepView":
       setKeepView(!settings.keepView);
       break;
     case "fill": {
-      // fill the screen -> 100% -> back to where the cycle started
-      const f = o.fill;
-      if (!f) {
-        const prev = o.v;
-        scaleTo(coverScale(o.nat, o.size), true);
-        o.fill = { step: 1, prev };
-      } else if (f.step === 1) {
-        scaleTo(1, true);
-        f.step = 2;
-      } else {
-        update(f.prev);
+      // fill the screen -> 100% -> back to where the cycle started; a step that
+      // would change nothing (100% after Z) is skipped, so every press does something
+      const f = o.fill ?? (o.fill = { next: 0, prev: o.v, prevMoved: o.moved });
+      for (let i = 0; i < 3; i++) {
+        const stepNo = f.next;
+        f.next = (stepNo + 1) % 3;
+        const v = stepNo === 0 ? target(coverScale(o.nat, o.size)) : stepNo === 1 ? target(1) : f.prev;
+        if (sameView(clampView(v, o.nat, o.size, freePan), o.v)) continue;
+        if (stepNo === 2) commit(v, f.prevMoved);
+        else commit(v, o.moved, true);
+        break;
       }
       break;
     }
@@ -852,17 +1243,10 @@ function onChange(e: Event): void {
   if (!(t instanceof HTMLElement) || !lb?.contains(t) || t.closest(".inzlb-option")) return;
   const isMode = t instanceof HTMLSelectElement && !!t.querySelector('option[value="FIT_X"]');
   if (!isMode && t.id !== "scaleUp") return;
-  // picking a display mode leaves keep-view mode, as Z/X/C do
-  if (isMode) setKeepView(false, false);
+  // picking a display mode leaves keep-view and comfort fit, as Z/X/C do
+  if (isMode) setSwitches({ keepView: false, comfortFit: false });
   // Stash's form re-renders with the new value after its state update
-  window.setTimeout(() => {
-    const o = owned;
-    if (!o) return;
-    stopAnim();
-    o.touched = false;
-    o.fill = undefined;
-    apply(o, startView(o.nat, o.size));
-  }, OPTION_SETTLE_MS);
+  window.setTimeout(resetCurrent, OPTION_SETTLE_MS);
 }
 
 /* ---------------------------------------------------------------- *
@@ -889,7 +1273,10 @@ const LISTENERS: [string, (e: any) => void][] = [
 ];
 const LISTEN = { capture: true, passive: false };
 
-const carouselObserver = new MutationObserver(() => sync());
+const carouselObserver = new MutationObserver(() => {
+  onCarouselStyle();
+  sync();
+});
 
 function attach(el: HTMLElement): void {
   lb = el;
@@ -897,6 +1284,7 @@ function attach(el: HTMLElement): void {
   kept = null;
   fullscreenPending = false;
   fullscreenOwned = !!document.fullscreenElement && el.contains(document.fullscreenElement);
+  el.classList.toggle("inzlb-touch", touchQuery.matches);
   for (const [type, fn] of LISTENERS) window.addEventListener(type, fn, LISTEN);
   document.addEventListener("fullscreenchange", onFullscreenChange);
   sync();
@@ -905,6 +1293,7 @@ function attach(el: HTMLElement): void {
 
 function detach(): void {
   release();
+  endSwipe();
   for (const [type, fn] of LISTENERS) window.removeEventListener(type, fn, LISTEN);
   document.removeEventListener("fullscreenchange", onFullscreenChange);
   fullscreenOwned = false;
@@ -913,9 +1302,18 @@ function detach(): void {
   carousel = null;
   lb = null;
   endDrag();
+  pressClosedOptions = false;
   touching = false;
   touchBase = null;
   tap = null;
+  swipe = null;
+  touchClosedOptions = false;
+  lastTap = null;
+  clearTimeout(tapTimer);
+  lastReleased = null;
+  clearTimeout(releasedTimer);
+  cancelAnimationFrame(preplaceFrame);
+  preplaceFrame = 0;
   indicator = null;
   indicatorText = null;
   clearTimeout(indicatorTimer);
@@ -937,8 +1335,10 @@ watchPluginConfig(PLUGIN_ID, (raw) => {
   if (!lb) return;
   syncOptionChecks();
   if (carousel) preload(carousel, currentIndex(carousel));
+  schedulePreplace();
   openFullscreenOnce();
 });
+touchQuery.addEventListener("change", () => lb?.classList.toggle("inzlb-touch", touchQuery.matches));
 new MutationObserver(onDomChange).observe(document.body, { childList: true, subtree: true });
 window.addEventListener("pagehide", () => flushViews());
 onDomChange();

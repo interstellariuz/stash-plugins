@@ -11,8 +11,15 @@ const STORE_KEY = "inzLightbox:v1";
 const STORE_MAX = 500;
 const WRITE_DELAY = 300;
 
+/** A remembered view; moved: the user panned or zoomed it, so no aim applies */
+export interface SavedView extends NormView {
+  moved: boolean;
+}
+
 interface Entry extends NormView {
   t: number;
+  // absent in entries written before 1.1.0: taken as moved
+  m?: 0 | 1;
 }
 
 let entries: Record<string, Entry> | null = null;
@@ -25,15 +32,15 @@ function load(): Record<string, Entry> {
   return entries;
 }
 
-export function recallView(key: string): NormView | null {
+export function recallView(key: string): SavedView | null {
   const e = load()[key];
   if (!e) return null;
   const valid = [e.s, e.cx, e.cy].every((x) => typeof x === "number" && Number.isFinite(x));
-  return valid && e.s > 0 ? { s: e.s, cx: e.cx, cy: e.cy } : null;
+  return valid && e.s > 0 ? { s: e.s, cx: e.cx, cy: e.cy, moved: e.m !== 0 } : null;
 }
 
-export function rememberView(key: string, v: NormView): void {
-  load()[key] = { s: v.s, cx: v.cx, cy: v.cy, t: Date.now() };
+export function rememberView(key: string, v: SavedView): void {
+  load()[key] = { s: v.s, cx: v.cx, cy: v.cy, m: v.moved ? 1 : 0, t: Date.now() };
   if (timer !== undefined) clearTimeout(timer);
   timer = window.setTimeout(flushViews, WRITE_DELAY);
 }

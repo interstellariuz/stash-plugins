@@ -21,6 +21,17 @@ test("parseSettings: defaults", () => {
   assert.equal(s.preloadBehind, 1);
   assert.equal(s.keys.get("Space"), "fill");
   assert.equal(s.keys.get("KeyZ"), "original");
+  assert.equal(s.keys.get("KeyV"), "comfortFit");
+  assert.equal(s.keys.get("KeyB"), "keepView");
+  assert.equal(s.comfortFit, false);
+  assert.equal(s.aimUpper, false);
+});
+
+test("parseSettings: comfort fit and aim", () => {
+  const s = parseSettings({ comfortFit: true, aimUpper: true, keyComfortFit: "none" });
+  assert.equal(s.comfortFit, true);
+  assert.equal(s.aimUpper, true);
+  assert.equal(s.keys.has("KeyV"), false);
 });
 
 test("parseSettings: key lists, none, first action wins, counts clamped", () => {

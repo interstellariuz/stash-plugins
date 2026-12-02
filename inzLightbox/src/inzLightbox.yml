@@ -1,6 +1,6 @@
 name: INZ Lightbox
 description: Remembered per-photo zoom, smooth cursor-anchored zoom, hotkeys, auto fullscreen and steadier touch gestures for the image lightbox.
-version: 1.0.0
+version: 1.1.0
 
 ui:
   javascript:
@@ -18,7 +18,15 @@ settings:
     type: BOOLEAN
   keepView:
     displayName: Keep zoom and position on navigation
-    description: The next photo opens at the previous one's zoom (relative to fit to screen) and position, over what is remembered for it. Also in the lightbox options; V switches it, Z/X/C and picking a display mode leave it.
+    description: The next photo opens at the previous one's zoom (relative to fit to screen) and position, over what is remembered for it. Also in the lightbox options; B switches it, Z/X/C/V and picking a display mode leave it.
+    type: BOOLEAN
+  comfortFit:
+    displayName: Comfort fit
+    description: A display mode over Stash's own. A photo shaped like the screen fills its long side (the side margins on a landscape screen); any other is fit to screen plus 10%. Also in the lightbox options; V turns it on, Z/X/C and picking a display mode turn it off.
+    type: BOOLEAN
+  aimUpper:
+    displayName: Aim at the upper part
+    description: A photo that overflows the screen (100%, fit horizontally, comfort fit, Space, opening) is placed with the middle of its second fifth from the top at the screen centre, instead of its middle. Not once it has been moved; fit to screen or comfort fit start over.
     type: BOOLEAN
   disablePreload:
     displayName: Disable preload
@@ -46,7 +54,7 @@ settings:
     type: BOOLEAN
   keyFill:
     displayName: "Key: fill screen / 100% / back"
-    description: "Current photo only: fills the screen, a second press shows 100%, a third returns to where it started. Default Space."
+    description: "Current photo only: fills the screen, a second press shows 100%, a third returns to where it started; a step that would change nothing is skipped. Default Space."
     type: STRING
   keyZoomIn:
     displayName: "Key: zoom in"
@@ -66,9 +74,13 @@ settings:
     type: STRING
   keyFitWidth:
     displayName: "Key: fit horizontally"
-    description: Switch the display mode to Fit horizontally. Default C.
+    description: Switch the display mode to Fit horizontally (fills the height on a portrait screen). Default C.
+    type: STRING
+  keyComfortFit:
+    displayName: "Key: comfort fit"
+    description: Switch to comfort fit. Default V.
     type: STRING
   keyKeepView:
     displayName: "Key: keep zoom and position"
-    description: Switches keeping zoom and position on navigation. Default V.
+    description: Switches keeping zoom and position on navigation. Default B.
     type: STRING
