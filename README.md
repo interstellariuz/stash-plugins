@@ -201,7 +201,8 @@ already up to date can still be corrected here.
   a click on an added one leaves it out, the row's ✓/✗ switches all of them.
 - `custom_fields.source` (the direct file link) has a switch too, and goes along with other
   changes, never on its own. The plugin setting *Leave the source field off* starts it switched
-  off.
+  off. A `blob:` link always starts switched off: it only works inside the browser tab that made
+  it.
 - The entity's name opens it in a new tab; *record* opens the record on the records page.
 - With several entities: filters by state (*ready*, *up to date*, *no record*, *conflicting*) and
   *Expand all*.

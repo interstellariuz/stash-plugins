@@ -211,6 +211,11 @@ export function parseSettings(raw: Record<string, unknown>): Settings {
   return { source: raw.skipSource !== true };
 }
 
+/** A blob: URL lives only in the browser tab that made it: no use as a source */
+export function isBlobUrl(url: string): boolean {
+  return /^blob:/i.test(url.trim());
+}
+
 export function diffRows(
   entity: Entity,
   built: R.Input,
@@ -270,14 +275,15 @@ export function diffRows(
   const custom = built.custom_fields as { full: Record<string, unknown> } | undefined;
   const source = custom?.full?.source;
   if (custom && source !== entity.custom_fields?.source) {
+    const after = String(source ?? "");
     rows.push({
       field: "custom_fields",
       label: label("source"),
       type: "source",
       before: String(entity.custom_fields?.source ?? ""),
-      after: String(source ?? ""),
+      after,
       proposed: true,
-      defaultOn: settings.source,
+      defaultOn: settings.source && !isBlobUrl(after),
       value: custom,
     });
   }

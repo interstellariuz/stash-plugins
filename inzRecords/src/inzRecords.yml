@@ -1,6 +1,6 @@
 name: INZ Download Records
 description: Imports the metadata the site userscripts send on download into scenes and galleries, matched by file name.
-version: 1.2.0
+version: 1.2.1
 interface: raw
 errLog: error
 exec:

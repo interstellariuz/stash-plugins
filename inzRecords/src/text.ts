@@ -18,6 +18,8 @@ export const TEXT = {
   "inzRecords.no_record_for": "no record for {name}",
   "inzRecords.source": "Source",
   "inzRecords.source_hint": "The direct file link, in custom field \"source\". Written along with other changes, never on its own.",
+  "inzRecords.source_blob_hint":
+    "A blob: link only works inside the browser tab that made it, so it starts switched off.",
   "inzRecords.link_gallery": "Link gallery",
   "inzRecords.link_scene": "Link scene",
   "inzRecords.linked": "already linked",

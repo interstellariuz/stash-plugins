@@ -26,6 +26,7 @@ import {
   collectMisses,
   emptyUiState,
   importedRecords,
+  isBlobUrl,
   isOn,
   nodeStatus,
   recordId,
@@ -226,7 +227,11 @@ const FieldRows: React.FC<{
             key={row.field}
             className={`px-3 pt-2${row.type === "source" ? " text-muted" : ""}`}
             data-field={row.field}
-            title={row.type === "source" ? text("inzRecords.source_hint") : undefined}
+            title={
+              row.type !== "source"
+                ? undefined
+                : text(isBlobUrl(row.after) ? "inzRecords.source_blob_hint" : "inzRecords.source_hint")
+            }
           >
             <Form.Label column lg="3">
               {row.label}

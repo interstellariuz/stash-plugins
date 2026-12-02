@@ -8,6 +8,7 @@ import {
   collectMisses,
   emptyUiState,
   importedRecords,
+  isBlobUrl,
   nodeStatus,
   parseSettings,
   recordId,
@@ -244,6 +245,22 @@ test("importedRecords: included nodes whose writes all went through", () => {
   // the failed related entity was switched off: not this node's failure
   assert.deepEqual(importedRecords(nodes, st({ excluded: new Set([rel.key]) }), new Set(["gallery:7"])), [k, k2]);
   assert.deepEqual(importedRecords(nodes, st({ excluded: new Set(["scene:1"]) }), new Set()), [k2]);
+});
+
+test("a blob: source starts switched off", () => {
+  const blob = { ...record.downloads[0], sourceUrl: "blob:https://site.com/abc" };
+  const n: PlanNode = { ...node, entry: { ...entry, record: { ...record, downloads: [blob] }, download: blob } };
+  const plans = buildPlans([n], dicts, label, on);
+  const row = plans.get("scene:1")!.rows.find((r) => r.type === "source")!;
+  assert.equal(row.after, "blob:https://site.com/abc");
+  assert.equal(row.defaultOn, false);
+  assert.equal(buildJobs([n], plans, st())[0].input.custom_fields, undefined);
+  const [job] = buildJobs([n], plans, st({ checks: checks([["custom_fields", true]]) }));
+  assert.ok(job.input.custom_fields);
+
+  assert.ok(isBlobUrl("BLOB:x"));
+  assert.ok(isBlobUrl(" blob:x"));
+  assert.ok(!isBlobUrl("https://x/blob:y"));
 });
 
 test("parseSettings: the source field is on unless skipSource", () => {
