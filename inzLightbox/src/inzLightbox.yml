@@ -1,6 +1,6 @@
 name: INZ Lightbox
 description: Remembered per-photo zoom, smooth cursor-anchored zoom, hotkeys, auto fullscreen and steadier touch gestures for the image lightbox.
-version: 1.3.1
+version: 1.4.0
 
 ui:
   javascript:
@@ -19,7 +19,7 @@ settings:
     type: BOOLEAN
   barsOnHover:
     displayName: Show bars on hover
-    description: "Mouse: the photo takes the whole screen, and the header, footer and side arrows lie over it, shown only while the mouse is on them. Also in the lightbox options. On touch the bars are always over the photo and a tap shows or hides them. On by default."
+    description: "Mouse: the photo takes the whole screen, and the header, footer and side arrows lie over it, shown only while the mouse is on them. On touch the bars are always over the photo and a tap shows or hides them. On by default."
     type: BOOLEAN
   changeBySwipe:
     displayName: Swipe to change photos
@@ -31,7 +31,7 @@ settings:
     type: BOOLEAN
   comfortFit:
     displayName: Comfort fit
-    description: A display mode over Stash's own. A photo shaped like the screen fills its long side (the side margins on a landscape screen); any other is fit to screen plus 10%. Also in the lightbox options; V turns it on, Z/X/C and picking a display mode turn it off. On by default.
+    description: A display mode over Stash's own. A photo shaped like the screen fills its long side (the side margins on a landscape screen); any other is fit to screen plus 10%. Also a choice in the lightbox options' display mode; V turns it on, Z/X/C and picking a display mode turn it off. On by default.
     type: BOOLEAN
   aimUpper:
     displayName: Aim at the upper part

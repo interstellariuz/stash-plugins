@@ -218,8 +218,14 @@
   }
 }
 
-// switches for touch only, such as swipe navigation, and for the mouse only
-.Lightbox:not(.inzlb-touch) .inzlb-option-touch,
-.Lightbox.inzlb-touch .inzlb-option-desktop {
+// switches for touch only, such as swipe navigation
+.Lightbox:not(.inzlb-touch) .inzlb-option-touch {
   display: none;
+}
+
+.inzlb-section {
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  font-weight: bold;
+  margin: 0.75rem 0 0.5rem;
+  padding-top: 0.5rem;
 }

@@ -451,7 +451,8 @@ function release(): void {
   if (!o) return;
   owned = null;
   o.resize.disconnect();
-  carry = o.v.s / modeScale(o.nat, o.size);
+  // Space acts on this photo only: what is carried is the view before its cycle
+  carry = (o.fill?.prev.s ?? o.v.s) / modeScale(o.nat, o.size);
   kept = keptFrom(o);
   lastReleased = o.box;
   clearTimeout(releasedTimer);
@@ -708,35 +709,76 @@ function closeOptions(): boolean {
 }
 
 /* ---------------------------------------------------------------- *
- * The plugin's own switches in Stash's lightbox options
+ * The plugin's own controls in Stash's lightbox options
+ *
+ * Only in the popover: the hidden inline copy of the form is where
+ * stashOptions() reads Stash's values, and a second display-mode select
+ * there would be found first.
  * ---------------------------------------------------------------- */
 
 type Switch = "autoFullscreen" | "keepView" | "comfortFit" | "changeBySwipe" | "barsOnHover";
+// in the popover's own section, below Stash's options
 const SWITCHES: [Switch, string][] = [
-  ["comfortFit", "Comfort fit"],
   ["keepView", "Keep zoom and position on navigation"],
   ["changeBySwipe", "Swipe to change photos"],
-  ["barsOnHover", "Show bars on hover"],
   ["autoFullscreen", "Auto fullscreen"],
 ];
-// shown on touch devices only, and on the others only
+// shown on touch devices only
 const TOUCH_SWITCHES: Switch[] = ["changeBySwipe"];
-const DESKTOP_SWITCHES: Switch[] = ["barsOnHover"];
+const MODE_NOTE = "Set in the INZ Lightbox section below, where Comfort fit is one of the modes.";
+const RESET_ZOOM_NOTE =
+  "No effect while Remember zoom is on (INZ Lightbox settings): a photo seen before opens at its " +
+  "own remembered zoom, a new one in the display mode.";
 
 function syncClasses(): void {
   lb?.classList.toggle("inzlb-touch", touchQuery.matches);
   lb?.classList.toggle("inzlb-hover-bars", settings.barsOnHover);
 }
 
+function selectHolding(root: Element, value: string): HTMLSelectElement | null {
+  return root.querySelector<HTMLOptionElement>(`select:not(.inzlb-mode) > option[value="${value}"]`)
+    ?.parentElement as HTMLSelectElement | null;
+}
+
 function injectOptions(): void {
-  if (!lb) return;
-  for (const anchor of Array.from(lb.querySelectorAll<HTMLInputElement>("input#resetZoomOnNav"))) {
-    // Form.Group > Form.Group.row > Col > Form.Check > input
-    const group = anchor.closest(".row")?.parentElement;
-    if (!group?.parentElement || group.parentElement.querySelector(":scope > .inzlb-option")) continue;
-    // after() puts each in front of the previous one: reversed keeps the list order
-    for (const [name, label] of SWITCHES.slice().reverse()) group.after(buildOption(name, label));
+  const pop = lb?.querySelector(".popover");
+  // the plugin's section after Stash's last option
+  const scrollGroup = pop && selectHolding(pop, "PAN_Y")?.closest(".row")?.parentElement;
+  if (pop && scrollGroup?.parentElement && !scrollGroup.parentElement.querySelector(":scope > .inzlb-section")) {
+    const stashMode = selectHolding(pop, "FIT_X");
+    const title = document.createElement("div");
+    title.className = "inzlb-section";
+    title.textContent = "INZ Lightbox";
+    scrollGroup.after(
+      title,
+      ...(stashMode ? [buildModeRow(stashMode)] : []),
+      ...SWITCHES.map(([name, label]) => buildOption(name, label))
+    );
   }
+  syncOptionChecks();
+}
+
+// Display mode with comfort fit among Stash's modes; Stash's own select stays, disabled.
+function buildModeRow(stash: HTMLSelectElement): HTMLElement {
+  const id = `inzlb-mode-${++optionSeq}`;
+  const row = document.createElement("div");
+  row.className = "form-group row inzlb-option";
+  row.innerHTML =
+    `<div class="col-4"><label class="col-form-label" for="${id}"></label></div>` +
+    `<div class="col-8"><select id="${id}" class="inzlb-mode"></select></div>`;
+  row.querySelector("label")!.textContent = stash.closest(".row")?.querySelector("label")?.textContent || "Display mode";
+  const select = row.querySelector("select")!;
+  select.className = `${stash.className} inzlb-mode`;
+  for (const o of Array.from(stash.options)) select.add(new Option(o.text, o.value));
+  select.add(new Option("Comfort fit", "COMFORT"));
+  select.addEventListener("change", () => {
+    const m = select.value as Mode;
+    // leaves keep-view, as the keys do
+    setSwitches({ comfortFit: m === "COMFORT", keepView: false });
+    setDisplayMode(stashModeUnder(m));
+    window.setTimeout(resetCurrent, OPTION_SETTLE_MS);
+  });
+  return row;
 }
 
 function buildOption(name: Switch, label: string): HTMLElement {
@@ -744,7 +786,6 @@ function buildOption(name: Switch, label: string): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "form-group inzlb-option";
   if (TOUCH_SWITCHES.includes(name)) wrap.classList.add("inzlb-option-touch");
-  if (DESKTOP_SWITCHES.includes(name)) wrap.classList.add("inzlb-option-desktop");
   wrap.innerHTML =
     `<div class="mb-1 row form-group"><div class="col"><div class="form-check">` +
     `<input type="checkbox" class="form-check-input" id="${id}">` +
@@ -754,15 +795,7 @@ function buildOption(name: Switch, label: string): HTMLElement {
   const input = wrap.querySelector("input")!;
   input.dataset.inzlb = name;
   input.checked = settings[name];
-  input.addEventListener("change", () => {
-    if (name !== "comfortFit") {
-      setSwitches({ [name]: input.checked });
-      return;
-    }
-    // a display mode of its own: leaves keep-view as picking Stash's does
-    setSwitches({ comfortFit: input.checked, keepView: false });
-    resetCurrent();
-  });
+  input.addEventListener("change", () => setSwitches({ [name]: input.checked }));
   return wrap;
 }
 
@@ -784,8 +817,26 @@ function setSwitches(values: Partial<Record<Switch, boolean>>): void {
 }
 
 function syncOptionChecks(): void {
-  lb?.querySelectorAll<HTMLInputElement>(".inzlb-option input").forEach((i) => {
+  if (!lb) return;
+  lb.querySelectorAll<HTMLInputElement>(".inzlb-option input[data-inzlb]").forEach((i) => {
     i.checked = settings[i.dataset.inzlb as Switch] ?? false;
+  });
+  const mode = currentMode();
+  lb.querySelectorAll<HTMLSelectElement>("select.inzlb-mode").forEach((s) => {
+    if (s.value !== mode) s.value = mode;
+  });
+  // Stash's own select shows its own mode, the one under comfort fit, and is set from the plugin's
+  const pop = lb.querySelector(".popover");
+  const stashMode = pop && selectHolding(pop, "FIT_X");
+  if (stashMode) {
+    stashMode.disabled = true;
+    stashMode.title = MODE_NOTE;
+  }
+  // Stash's own "Reset zoom level when changing image" does nothing while photos remember theirs
+  lb.querySelectorAll<HTMLInputElement>(".popover input#resetZoomOnNav").forEach((i) => {
+    i.disabled = settings.remember;
+    const check = i.closest<HTMLElement>(".form-check");
+    if (check) check.title = settings.remember ? RESET_ZOOM_NOTE : "";
   });
 }
 
@@ -925,7 +976,8 @@ function onMouseUp(e: MouseEvent): void {
 
 function onClick(e: MouseEvent): void {
   // a click, not a press: a press cancelled by Android's Back gesture is none
-  if (e.isTrusted) lastPress = performance.now();
+  // only a button or link: dragging the photo ends in a click as well
+  if (e.isTrusted && e.target instanceof Element && e.target.closest("button, a")) lastPress = performance.now();
   if (!suppressClick) return;
   suppressClick = false;
   e.preventDefault();
@@ -1245,6 +1297,14 @@ function setDisplayMode(mode: DisplayMode): void {
   if (!select || select.value === mode) return;
   Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(select, mode);
   select.dispatchEvent(new Event("change", { bubbles: true }));
+  syncOptionChecks();
+}
+
+// Stash's mode under comfort fit: not Original, where Stash disables its scale-up
+function stashModeUnder(m: Mode): DisplayMode {
+  if (m !== "COMFORT") return m;
+  const current = stashOptions().displayMode;
+  return current === "ORIGINAL" ? "FIT_XY" : current;
 }
 
 function run(action: Action, o: Owned, e: KeyboardEvent): void {
@@ -1256,7 +1316,7 @@ function run(action: Action, o: Owned, e: KeyboardEvent): void {
   // the mode for every image, and the current one rescaled to it in place
   const mode = (m: Mode) => {
     setSwitches({ keepView: false, comfortFit: m === "COMFORT" });
-    if (m !== "COMFORT") setDisplayMode(m);
+    setDisplayMode(stashModeUnder(m));
     // the whole-image modes start over: the next Z or C aims again
     if (m === "FIT_XY" || m === "COMFORT") o.moved = false;
     commit(target(modeScale(o.nat, o.size, m)), o.moved);
@@ -1317,7 +1377,10 @@ function onChange(e: Event): void {
   // picking a display mode leaves keep-view and comfort fit, as Z/X/C do
   if (isMode) setSwitches({ keepView: false, comfortFit: false });
   // Stash's form re-renders with the new value after its state update
-  window.setTimeout(resetCurrent, OPTION_SETTLE_MS);
+  window.setTimeout(() => {
+    resetCurrent();
+    syncOptionChecks();
+  }, OPTION_SETTLE_MS);
 }
 
 /* ---------------------------------------------------------------- *

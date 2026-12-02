@@ -295,7 +295,7 @@ indicator* carry over.
   at the previous photo's zoom), but **centred** — *Original* and *Fit horizontally* no longer
   open at the top edge. On a portrait screen *Fit horizontally* fills the height instead: there,
   fitting the width is the same as fitting the screen for almost every photo.
-- **Comfort fit** (`V`, or the lightbox options): a display mode of the plugin's own, over
+- **Comfort fit** (`V`, or the display mode in the lightbox options): a display mode of the plugin's own, over
   Stash's. A photo shaped like the screen fills its long side — on a landscape screen a
   landscape photo reaches the side edges; any other photo is fit to screen plus 10%. `Z` `X`
   `C` or picking a display mode leave it.
@@ -328,10 +328,16 @@ indicator* carry over.
   first click or key inside the lightbox. With it on, `Esc` closes the lightbox in one press
   instead of only leaving fullscreen; the fullscreen button still just leaves it. On a phone,
   Back in fullscreen closes the lightbox in one go, with or without auto fullscreen.
-- **Show bars on hover** (plugin settings or the lightbox options, mouse only): the photo
+- **Show bars on hover** (plugin settings, mouse only): the photo
   takes the whole screen; the header, footer and side arrows lie over it and fade in only
   while the mouse is on them. The header stays while the options popover is open.
-- **The options popover** closes on a click or tap beside it — that press does nothing else —
+- **The options popover** keeps Stash's options on top and the plugin's below them, under
+  *INZ Lightbox*: its own *Display mode*, with *Comfort fit* among Stash's modes, then the
+  switches. Stash's *Display mode* stays,
+  greyed out, showing Stash's own mode (the one under comfort fit). Stash's *Reset zoom level
+  when changing image* is greyed out while *Remember zoom* is on, since it does nothing then
+  (hover either for why).
+  The popover closes on a click or tap beside it — that press does nothing else —
   and when the photo changes.
 - **Touch:** the header and footer lie over the photo and can be hidden; in fullscreen they
   keep clear of the screen edges, where Android's own gestures are. Shown bars stay visible
