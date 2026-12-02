@@ -40,7 +40,8 @@ export interface Settings {
   keys: Map<string, Action>;
 }
 
-const KEY_SETTINGS: [string, Action, string][] = [
+/** [setting, action, default] */
+export const KEY_SETTINGS: [string, Action, string][] = [
   ["keyFill", "fill", "Space"],
   ["keyZoomIn", "zoomIn", "ArrowUp"],
   ["keyZoomOut", "zoomOut", "ArrowDown"],
@@ -98,6 +99,44 @@ function count(raw: unknown, fallback: number): number {
   return typeof raw === "number" && Number.isFinite(raw) ? Math.min(5, Math.max(0, Math.round(raw))) : fallback;
 }
 
+// On by default. Stash shows an unset BOOLEAN as off, so missingDefaults()
+// gives the values to write once, which makes its checkboxes agree.
+const DEFAULT_ON = [
+  "aimUpper",
+  "autoFullscreen",
+  "barsOnHover",
+  "changeBySwipe",
+  "comfortFit",
+  "preload",
+  "rememberZoom",
+  "smoothZoom",
+  "zoomIndicator",
+] as const;
+type DefaultOn = (typeof DEFAULT_ON)[number];
+
+// earlier keys, read until the new one is set: [key, true means off]
+const LEGACY: Partial<Record<DefaultOn, [string, boolean]>> = {
+  changeBySwipe: ["swipeNav", false],
+  preload: ["disablePreload", true],
+  rememberZoom: ["disableRememberZoom", true],
+  smoothZoom: ["disableSmoothZoom", true],
+  zoomIndicator: ["hideZoomIndicator", true],
+};
+
+function on(raw: Record<string, unknown>, name: DefaultOn): boolean {
+  if (typeof raw[name] === "boolean") return raw[name] as boolean;
+  const legacy = LEGACY[name];
+  if (legacy && typeof raw[legacy[0]] === "boolean") return raw[legacy[0]] !== legacy[1];
+  return true;
+}
+
+/** The default-on settings never set yet, with the value they take. */
+export function missingDefaults(raw: Record<string, unknown>): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  for (const name of DEFAULT_ON) if (typeof raw[name] !== "boolean") out[name] = on(raw, name);
+  return out;
+}
+
 export function parseSettings(raw: Record<string, unknown>): Settings {
   const keys = new Map<string, Action>();
   for (const [name, action, fallback] of KEY_SETTINGS) {
@@ -106,17 +145,17 @@ export function parseSettings(raw: Record<string, unknown>): Settings {
     }
   }
   return {
-    autoFullscreen: raw.autoFullscreen === true,
-    barsOnHover: raw.barsOnHover === true,
-    remember: raw.disableRememberZoom !== true,
-    smooth: raw.disableSmoothZoom !== true,
-    indicator: raw.hideZoomIndicator !== true,
+    autoFullscreen: on(raw, "autoFullscreen"),
+    barsOnHover: on(raw, "barsOnHover"),
+    remember: on(raw, "rememberZoom"),
+    smooth: on(raw, "smoothZoom"),
+    indicator: on(raw, "zoomIndicator"),
     keepView: raw.keepView === true,
-    comfortFit: raw.comfortFit === true,
-    aimUpper: raw.aimUpper === true,
-    // named to sort near the top of Stash's settings list (sorted by key); 1.2.0 used swipeNav
-    changeBySwipe: typeof raw.changeBySwipe === "boolean" ? raw.changeBySwipe : raw.swipeNav === true,
-    preload: raw.disablePreload !== true,
+    comfortFit: on(raw, "comfortFit"),
+    aimUpper: on(raw, "aimUpper"),
+    // named to sort near the top of Stash's settings list (sorted by key)
+    changeBySwipe: on(raw, "changeBySwipe"),
+    preload: on(raw, "preload"),
     preloadAhead: count(raw.preloadAhead, 2),
     preloadBehind: count(raw.preloadBehind, 1),
     keys,

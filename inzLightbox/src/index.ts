@@ -36,7 +36,8 @@ import {
   type Size,
   type View,
 } from "./geometry";
-import { applySettings, PLUGIN_ID, settings, settingsLoaded, type Action } from "./settings";
+import { patchKeySettings } from "./keys";
+import { applySettings, missingDefaults, PLUGIN_ID, settings, settingsLoaded, type Action } from "./settings";
 import { flushViews, recallView, rememberView, type SavedView } from "./store";
 
 type Media = HTMLImageElement | HTMLVideoElement;
@@ -1400,8 +1401,19 @@ function onDomChange(): void {
   }
 }
 
+patchKeySettings();
+
+let defaultsWritten = false;
 watchPluginConfig(PLUGIN_ID, (raw) => {
   applySettings(raw);
+  // once per page load, so a failing write is not retried on every change
+  const missing = missingDefaults(raw);
+  if (!defaultsWritten && Object.keys(missing).length) {
+    defaultsWritten = true;
+    saving = saving
+      .then(() => savePluginSettings(PLUGIN_ID, missing))
+      .catch((e) => console.error("inzLightbox: defaults", e));
+  }
   if (!lb) return;
   syncOptionChecks();
   syncClasses();

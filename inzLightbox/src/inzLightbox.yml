@@ -1,6 +1,6 @@
 name: INZ Lightbox
 description: Remembered per-photo zoom, smooth cursor-anchored zoom, hotkeys, auto fullscreen and steadier touch gestures for the image lightbox.
-version: 1.3.0
+version: 1.3.1
 
 ui:
   javascript:
@@ -11,18 +11,19 @@ ui:
 # Key settings take KeyboardEvent.code names (Space, ArrowUp, KeyZ), single
 # letters and digits (Z, 5) or a comma-separated list; empty means the default,
 # "none" turns the action off. Codes are physical keys, so any layout works.
+# keys.tsx shows them in one Keys dialog in Settings > Plugins.
 settings:
   autoFullscreen:
     displayName: Auto fullscreen
-    description: Enter fullscreen when the lightbox opens; Esc then closes the lightbox, not just fullscreen. Also in the lightbox options.
+    description: Enter fullscreen when the lightbox opens; Esc then closes the lightbox, not just fullscreen. Also in the lightbox options. On by default.
     type: BOOLEAN
   barsOnHover:
     displayName: Show bars on hover
-    description: "Mouse: the photo takes the whole screen, and the header, footer and side arrows lie over it, shown only while the mouse is on them. Also in the lightbox options. On touch the bars are always over the photo and a tap shows or hides them."
+    description: "Mouse: the photo takes the whole screen, and the header, footer and side arrows lie over it, shown only while the mouse is on them. Also in the lightbox options. On touch the bars are always over the photo and a tap shows or hides them. On by default."
     type: BOOLEAN
   changeBySwipe:
     displayName: Swipe to change photos
-    description: "Touch: a quick flick changes the photo, at any zoom; a slower drag only moves it, a tap shows or hides the bars and a double tap zooms. Off: a tap on the left or right 30% of the screen changes the photo and one in the middle shows or hides the bars. Also in the lightbox options on a touch device."
+    description: "Touch: a quick flick changes the photo, at any zoom; a slower drag only moves it, a tap shows or hides the bars and a double tap zooms. Off: a tap on the left or right 30% of the screen changes the photo and one in the middle shows or hides the bars. Also in the lightbox options on a touch device. On by default."
     type: BOOLEAN
   keepView:
     displayName: Keep zoom and position on navigation
@@ -30,15 +31,15 @@ settings:
     type: BOOLEAN
   comfortFit:
     displayName: Comfort fit
-    description: A display mode over Stash's own. A photo shaped like the screen fills its long side (the side margins on a landscape screen); any other is fit to screen plus 10%. Also in the lightbox options; V turns it on, Z/X/C and picking a display mode turn it off.
+    description: A display mode over Stash's own. A photo shaped like the screen fills its long side (the side margins on a landscape screen); any other is fit to screen plus 10%. Also in the lightbox options; V turns it on, Z/X/C and picking a display mode turn it off. On by default.
     type: BOOLEAN
   aimUpper:
     displayName: Aim at the upper part
-    description: A photo that overflows the screen (100%, fit horizontally, comfort fit, Space, opening) is placed with the middle of its second fifth from the top at the screen centre, instead of its middle. Not once it has been moved; fit to screen or comfort fit start over.
+    description: A photo that overflows the screen (100%, fit horizontally, comfort fit, Space, opening) is placed with the middle of its second fifth from the top at the screen centre, instead of its middle. Not once it has been moved; fit to screen or comfort fit start over. On by default.
     type: BOOLEAN
-  disablePreload:
-    displayName: Disable preload
-    description: Leave loading to Stash. No photos are fetched in advance, and the neighbouring slides are not rendered off screen.
+  preload:
+    displayName: Preload
+    description: Photos around the current one are fetched and decoded in advance, and the neighbouring slides are rendered off screen, so a slide does not come in black. Off leaves loading to Stash. On by default.
     type: BOOLEAN
   preloadAhead:
     displayName: Preload ahead
@@ -48,20 +49,20 @@ settings:
     displayName: Preload behind
     description: Photos before the current one loaded and decoded in advance, 0 to 5. Default 1.
     type: NUMBER
-  disableRememberZoom:
-    displayName: Do not remember zoom
-    description: By default every photo returns to its last zoom and position for the rest of the browser tab's session.
+  rememberZoom:
+    displayName: Remember zoom
+    description: Every photo returns to its last zoom and position for the rest of the browser tab's session. On by default.
     type: BOOLEAN
-  disableSmoothZoom:
-    displayName: Disable smooth zoom
-    description: Zoom from the mouse wheel and the zoom keys in steps instead of animating.
+  smoothZoom:
+    displayName: Smooth zoom
+    description: Zoom from the mouse wheel and the zoom keys animates; off, it goes in steps. On by default.
     type: BOOLEAN
-  hideZoomIndicator:
-    displayName: Hide zoom indicator
-    description: Do not show the zoom percentage in the middle of the screen while zooming. Never shown on touch devices.
+  zoomIndicator:
+    displayName: Zoom indicator
+    description: The zoom percentage shows in the middle of the screen while zooming. Never shown on touch devices. On by default.
     type: BOOLEAN
   keyFill:
-    displayName: "Key: fill screen / 100% / back"
+    displayName: "Key: cycle fit (cover/100%/back)"
     description: "Current photo only: fills the screen, a second press shows 100%, a third returns to where it started; a step that would change nothing is skipped. Default Space."
     type: STRING
   keyZoomIn:

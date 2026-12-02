@@ -282,6 +282,13 @@ called through `runPluginOperation`:
 
 Makes the image lightbox comfortable for photos. UI only, no backend.
 
+Every switch in the plugin settings is on by default: *Aim at the upper part*, *Auto
+fullscreen*, *Show bars on hover*, *Swipe to change photos*, *Comfort fit*, *Preload*,
+*Remember zoom*, *Smooth zoom* and *Zoom indicator*. Stash shows a setting never set as off,
+so the plugin writes them on once, when it first loads; one turned off stays off. The values of
+the earlier *Disable preload*, *Do not remember zoom*, *Disable smooth zoom* and *Hide zoom
+indicator* carry over.
+
 - **Zoom is remembered per photo** for the rest of the browser tab's session (sessionStorage):
   back on a photo, it shows the same zoom and the same spot, even after the window or fullscreen
   changed size. A photo seen for the first time opens the way Stash's display mode says (not
@@ -314,7 +321,7 @@ Makes the image lightbox comfortable for photos. UI only, no backend.
 - **Preloading:** two photos ahead and one behind are loaded and decoded in advance (both
   counts are settings), and the neighbouring slides are rendered off screen, so a slide no
   longer comes in black. Stash's own `content-visibility: auto` on the slides deferred that.
-  *Disable preload* turns all of it off and leaves loading to Stash.
+  Turning *Preload* off leaves loading to Stash.
 - **A zoom percentage** shows in the middle of the screen while zooming (not on touch devices).
 - **Auto fullscreen** on open, switched in the plugin settings or in the lightbox options; both
   are the same setting. A browser that refuses fullscreen without a fresh click gets it on the
@@ -346,7 +353,7 @@ Makes the image lightbox comfortable for photos. UI only, no backend.
 
 | Default     | Action                                                                 |
 | ----------- | ---------------------------------------------------------------------- |
-| `Space`     | Fill the screen; again: 100%; a third time: back to where it started — a step that would change nothing is skipped |
+| `Space`     | Cycle fit: fill the screen; again: 100%; a third time: back to where it started — a step that would change nothing is skipped |
 | `↑` / `↓`   | Zoom in / out by 15%, animated                                         |
 | `Z`         | Display mode *Original*                                                |
 | `X`         | Display mode *Fit to screen*                                           |
@@ -359,7 +366,8 @@ not zoomed yet open in it; `V` does the same for comfort fit. The current photo 
 mode's size in place. `Space` and the arrows act on the current photo only. All of them zoom
 about the middle of the visible part of the photo, so it stays where it was moved — or, with
 *Aim at the upper part* and a photo not moved by hand, place it at the aim. Each key
-is a setting: a `KeyboardEvent.code` (`Space`, `ArrowUp`, `KeyZ`, `NumpadAdd`), a letter or
+is a setting, all of them in one *Keys* dialog in the plugin settings, each field showing its
+default greyed out: a `KeyboardEvent.code` (`Space`, `ArrowUp`, `KeyZ`, `NumpadAdd`), a letter or
 digit (`Z`, `5`), or several separated by commas; empty restores the default, `none` turns the
 action off. Codes are physical keys, so they work under any keyboard layout. `←` `→` `Esc` and
 `d d` stay Stash's.

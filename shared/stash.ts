@@ -43,6 +43,11 @@ export interface IPluginApi {
   hooks: {
     useToast: () => Toast;
     useLoadComponents: (toLoad: (() => Promise<unknown>)[]) => boolean;
+    // the settings pages' own state; savePluginSettings takes a plugin's whole map
+    useSettings: () => {
+      plugins: Record<string, Record<string, unknown>>;
+      savePluginSettings: (pluginId: string, input: Record<string, unknown>) => void;
+    };
   };
   loadableComponents: Record<string, () => Promise<unknown>>;
   register: { route: (path: string, component: React.FC<any>) => void };
