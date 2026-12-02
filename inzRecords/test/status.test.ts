@@ -67,16 +67,33 @@ test("buildStatus: states, counts, sites", () => {
       ["k4", "imported"],
     ]
   );
-  assert.deepEqual(status.counts, { missing: 1, ready: 2, imported: 1 });
+  assert.deepEqual(status.counts, { missing: 1, ready: 2, imported: 1, deleted: 0 });
   assert.deepEqual(status.bySite, [
-    { site: "s", records: 2, missing: 0, ready: 2, imported: 0 },
-    { site: "t", records: 2, missing: 1, ready: 0, imported: 1 },
+    { site: "s", records: 2, missing: 0, ready: 2, imported: 0, deleted: 0 },
+    { site: "t", records: 2, missing: 1, ready: 0, imported: 1, deleted: 0 },
   ]);
   assert.equal(status.files, 5);
   assert.equal(status.sites, 2);
   assert.equal(status.checkedAt, 5);
   assert.equal(status.last?.key, "k4");
   assert.ok(status.records[0].haystack.includes("one.zip"));
+});
+
+test("buildStatus: deleted records count only as deleted", () => {
+  const deleted: Summary = {
+    ...summary,
+    records: summary.records!.map((r) => (r.key === "k1" ? { ...r, deletedAt: "2026-11-05T00:00:00Z" } : r)),
+  };
+  const status = buildStatus(deleted, inStash, 5);
+  const k1 = status.records.find((r) => r.key === "k1")!;
+  assert.equal(k1.deleted, true);
+  assert.equal(k1.deletedAt, "2026-11-05T00:00:00Z");
+  // the state is still worked out, for the detail view
+  assert.equal(k1.state, "ready");
+  assert.deepEqual(status.counts, { missing: 1, ready: 1, imported: 1, deleted: 1 });
+  assert.deepEqual(status.bySite[0], { site: "s", records: 1, missing: 0, ready: 1, imported: 0, deleted: 1 });
+  assert.equal(status.files, 3);
+  assert.equal(status.records.filter((r) => !r.deleted).length, 3);
 });
 
 test("entitiesOf: ready ones only, or all", () => {

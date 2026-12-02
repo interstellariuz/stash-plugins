@@ -22,9 +22,9 @@ import {
   status as statusStore,
 } from "./store";
 import { useStashText, useText, type TextId } from "./text";
-import { Check, EntityLinks } from "./ui";
+import { Check, EntityLinks, SearchInput } from "./ui";
 
-const { Badge, Button, Form, Modal, Table } = Bootstrap;
+const { Badge, Button, Modal, Table } = Bootstrap;
 const { Link, NavLink, useLocation } = Router;
 
 // Records page rows rendered at once
@@ -51,11 +51,69 @@ const STATE_TEXT: Record<FileState, TextId> = {
   imported: "inzRecords.page.imported",
 };
 
+// The counters: a state of the live records, or the deleted ones; "" is every live record
+type View = FileState | "deleted" | "";
+const VIEWS: Exclude<View, "">[] = ["ready", "missing", "imported", "deleted"];
+const VIEW_TEXT: Record<Exclude<View, "">, TextId> = { ...STATE_TEXT, deleted: "inzRecords.page.deleted_state" };
+
+interface SiteOption {
+  value: string;
+  label: string;
+  count: number;
+}
+
+/** Site filter on react-select, set up like Stash's own selects (Shared/FilterSelect) */
+const SiteSelect: React.FC<{
+  sites: SiteRow[];
+  value: string;
+  deleted: boolean;
+  onChange: (site: string) => void;
+}> = ({ sites, value, deleted, onChange }) => {
+  const text = useText();
+  const Select = PluginApi.libraries.ReactSelect.default;
+  const options: SiteOption[] = sites.map((s) => ({
+    value: s.site,
+    label: s.site,
+    count: deleted ? s.deleted : s.ready,
+  }));
+  return (
+    <Select
+      className="react-select inz-records-site-select"
+      classNamePrefix="react-select"
+      options={options}
+      value={options.find((o) => o.value === value) ?? null}
+      isClearable
+      placeholder={text("inzRecords.page.all_sites")}
+      onChange={(o: SiteOption | null) => onChange(o?.value ?? "")}
+      formatOptionLabel={(o: SiteOption) => (
+        <span className="inz-records-site-option">
+          <span>{o.label}</span>
+          {o.count ? (
+            <Badge pill variant={deleted ? "secondary" : "info"}>
+              {o.count}
+            </Badge>
+          ) : null}
+        </span>
+      )}
+      components={{ IndicatorSeparator: null }}
+      styles={{
+        option: (base: object) => ({ ...base, color: "#000" }),
+        container: (base: { zIndex?: number }, state: { isFocused: boolean }) => ({
+          ...base,
+          zIndex: state.isFocused ? 10 : base.zIndex,
+        }),
+      }}
+    />
+  );
+};
+
 const RecordDetail: React.FC<{
   row: RecordRow;
   onImport: () => void;
   onDelete: () => void;
-}> = ({ row, onImport, onDelete }) => {
+  onRestore: () => void;
+  onPurge: () => void;
+}> = ({ row, onImport, onDelete, onRestore, onPurge }) => {
   const text = useText();
   const stash = useStashText();
   const { LoadingIndicator } = PluginApi.components;
@@ -89,6 +147,11 @@ const RecordDetail: React.FC<{
       {error ? <div className="text-danger">{error}</div> : null}
       {data === undefined && !error ? <LoadingIndicator inline small /> : null}
       {data === null ? <div className="text-muted">{text("inzRecords.page.gone")}</div> : null}
+      {row.deleted ? (
+        <p className="text-muted mb-1" title={fullTime(row.deletedAt)}>
+          {text("inzRecords.page.deleted_ago", { ago: ago(row.deletedAt) })}
+        </p>
+      ) : null}
       {record ? (
         <>
           <dl className="inz-records-dl">
@@ -156,12 +219,25 @@ const RecordDetail: React.FC<{
         </>
       ) : null}
       <div className="inz-records-actions">
-        <Button size="sm" disabled={!anyFound} onClick={onImport}>
-          {text("inzRecords.page.import_one")}
-        </Button>
-        <Button size="sm" variant="danger" onClick={onDelete}>
-          {text("inzRecords.page.delete_one")}
-        </Button>
+        {row.deleted ? (
+          <>
+            <Button size="sm" variant="secondary" onClick={onRestore}>
+              {text("inzRecords.page.restore_one")}
+            </Button>
+            <Button size="sm" variant="danger" onClick={onPurge}>
+              {text("inzRecords.page.purge_one")}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button size="sm" disabled={!anyFound} onClick={onImport}>
+              {text("inzRecords.page.import_one")}
+            </Button>
+            <Button size="sm" variant="danger" onClick={onDelete}>
+              {text("inzRecords.page.delete_one")}
+            </Button>
+          </>
+        )}
       </div>
     </div>
   );
@@ -169,10 +245,20 @@ const RecordDetail: React.FC<{
 
 type SortBy = "updatedAt" | "title" | "site" | "state";
 
-interface DeleteAsk {
+/** Records to delete, restore or purge: these rows, or a whole site */
+interface Target {
   rows?: RecordRow[];
   site?: SiteRow;
 }
+
+interface DeleteAsk extends Target {
+  // the deleted ones, for good
+  purge?: boolean;
+}
+
+/** The backend args for a target */
+const targetArgs = (t: Target) =>
+  t.site ? { site: t.site.site } : { records: (t.rows ?? []).map((r) => ({ site: r.site, key: r.key })) };
 
 const DeleteDialog: React.FC<{ ask: DeleteAsk; onClose: (deleted: boolean) => void }> = ({ ask, onClose }) => {
   const text = useText();
@@ -183,10 +269,13 @@ const DeleteDialog: React.FC<{ ask: DeleteAsk; onClose: (deleted: boolean) => vo
   async function run() {
     setBusy(true);
     try {
-      const result = ask.site
-        ? await runOp({ op: "delete", site: ask.site.site })
-        : await runOp({ op: "delete", records: (ask.rows ?? []).map((r) => ({ site: r.site, key: r.key })) });
-      Toast.success(text("inzRecords.page.deleted", { count: result?.deleted ?? 0 }));
+      if (ask.purge) {
+        const result = await runOp({ op: "purge", ...targetArgs(ask) });
+        Toast.success(text("inzRecords.page.purged", { count: result?.purged ?? 0 }));
+      } else {
+        const result = await runOp({ op: "delete", ...targetArgs(ask) });
+        Toast.success(text("inzRecords.page.deleted", { count: result?.deleted ?? 0 }));
+      }
       onClose(true);
     } catch (e) {
       Toast.error(e);
@@ -194,17 +283,23 @@ const DeleteDialog: React.FC<{ ask: DeleteAsk; onClose: (deleted: boolean) => vo
     }
   }
 
+  const count = ask.site ? (ask.purge ? ask.site.deleted : ask.site.records) : ask.rows?.length ?? 0;
+  const body = ask.site
+    ? text(ask.purge ? "inzRecords.page.purge_site_body" : "inzRecords.page.delete_site_body", {
+        count,
+        site: ask.site.site,
+      })
+    : text(ask.purge ? "inzRecords.page.purge_body" : "inzRecords.page.delete_body", { count });
+
   return (
     <Modal show onHide={() => !busy && onClose(false)}>
       <Modal.Header closeButton={!busy}>
-        <Modal.Title>{text("inzRecords.page.delete_title")}</Modal.Title>
+        <Modal.Title>
+          {text(ask.purge ? "inzRecords.page.purge_title" : "inzRecords.page.delete_title")}
+        </Modal.Title>
       </Modal.Header>
       <Modal.Body>
-        <p>
-          {ask.site
-            ? text("inzRecords.page.delete_site_body", { count: ask.site.records, site: ask.site.site })
-            : text("inzRecords.page.delete_body", { count: ask.rows?.length ?? 0 })}
-        </p>
+        <p>{body}</p>
         {ask.rows && ask.rows.length <= 5 ? (
           <ul>
             {ask.rows.map((r) => (
@@ -214,7 +309,9 @@ const DeleteDialog: React.FC<{ ask: DeleteAsk; onClose: (deleted: boolean) => vo
             ))}
           </ul>
         ) : null}
-        <p className="text-muted mb-0">{text("inzRecords.page.delete_note")}</p>
+        <p className="text-muted mb-0">
+          {text(ask.purge ? "inzRecords.page.purge_note" : "inzRecords.page.delete_note")}
+        </p>
       </Modal.Body>
       <Modal.Footer>
         <Button variant="secondary" disabled={busy} onClick={() => onClose(false)}>
@@ -232,11 +329,12 @@ export const RecordsPage: React.FC = () => {
   statusStore.changed.use();
   const text = useText();
   const location = useLocation();
+  const Toast = PluginApi.hooks.useToast();
   const { LoadingIndicator } = PluginApi.components;
 
   const [error, setError] = React.useState<string | null>(null);
   const [site, setSite] = React.useState("");
-  const [state, setState] = React.useState<FileState | "">("");
+  const [view, setView] = React.useState<View>("ready");
   const [search, setSearch] = React.useState("");
   const [sort, setSort] = React.useState<{ by: SortBy; desc: boolean }>({ by: "updatedAt", desc: true });
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
@@ -251,7 +349,7 @@ export const RecordsPage: React.FC = () => {
   /** Show one record: filters off, row open, scrolled to once */
   const focusOn = React.useCallback((id: string) => {
     setSite("");
-    setState("");
+    setView("");
     setSearch("");
     scrolledTo.current = null;
     setFocus(id);
@@ -275,13 +373,16 @@ export const RecordsPage: React.FC = () => {
 
   const status = statusStore.last;
   const checking = statusStore.computing !== null;
+  const inDeleted = view === "deleted";
 
   const visible = React.useMemo(() => {
     if (!status) return [];
     const needle = search.trim().toLowerCase();
     const list = status.records.filter(
       (r) =>
-        (!site || r.site === site) && (!state || r.state === state) && (!needle || r.haystack.includes(needle))
+        (!site || r.site === site) &&
+        (view === "deleted" ? r.deleted : !r.deleted && (!view || r.state === view)) &&
+        (!needle || r.haystack.includes(needle))
     );
     const order = { ready: 0, missing: 1, imported: 2 };
     const cmp = (a: RecordRow, b: RecordRow) => {
@@ -298,11 +399,16 @@ export const RecordsPage: React.FC = () => {
     };
     list.sort((a, b) => (sort.desc ? -cmp(a, b) : cmp(a, b)));
     return list;
-  }, [status, site, state, search, sort]);
+  }, [status, site, view, search, sort]);
 
-  // The focused record: page far enough, then scroll to it once
+  // The focused record: in the view it belongs to, page far enough, then scroll to it once
   React.useEffect(() => {
     if (!focus || !status || scrolledTo.current === focus) return;
+    const row = status.records.find((r) => r.id === focus);
+    if (row && row.deleted !== inDeleted) {
+      setView(row.deleted ? "deleted" : "");
+      return;
+    }
     const at = visible.findIndex((r) => r.id === focus);
     if (at >= limit) {
       setLimit(at + 1);
@@ -312,7 +418,13 @@ export const RecordsPage: React.FC = () => {
     if (!el) return;
     el.scrollIntoView({ block: "center" });
     scrolledTo.current = focus;
-  }, [focus, status, visible, limit]);
+  }, [focus, status, visible, limit, inDeleted]);
+
+  // Bulk actions differ between live and deleted records: never mix them
+  React.useEffect(() => {
+    setSelected((s) => (s.size ? new Set() : s));
+    anchor.current = null;
+  }, [inDeleted]);
 
   // Selection only keeps records that still exist
   React.useEffect(() => {
@@ -324,7 +436,7 @@ export const RecordsPage: React.FC = () => {
     });
   }, [status]);
 
-  React.useEffect(() => setLimit(PAGE_SIZE), [site, state, search, sort]);
+  React.useEffect(() => setLimit(PAGE_SIZE), [site, view, search, sort]);
 
   const shown = visible.slice(0, limit);
   const selectedRows = status ? status.records.filter((r) => selected.has(r.id)) : [];
@@ -360,12 +472,40 @@ export const RecordsPage: React.FC = () => {
     if (!status) return;
     setSelected((s) => {
       const next = new Set(s);
-      for (const r of status.records) if (r.site === name) next.add(r.id);
+      for (const r of status.records) if (r.site === name && r.deleted === inDeleted) next.add(r.id);
       return next;
     });
   }
 
-  const importRows = (rows: RecordRow[], all: boolean) => openImport({ ...entitiesOf(rows, all), onDone: refresh });
+  const unselect = (ids: Iterable<string>) =>
+    setSelected((s) => {
+      const next = new Set(s);
+      for (const id of ids) next.delete(id);
+      return next.size === s.size ? s : next;
+    });
+
+  const importRows = (rows: RecordRow[], all: boolean) =>
+    openImport({
+      ...entitiesOf(rows, all),
+      onDone: (imported) => {
+        unselect(imported);
+        refresh();
+      },
+    });
+
+  async function restore(target: Target) {
+    try {
+      const result = await runOp({ op: "restore", ...targetArgs(target) });
+      Toast.success(text("inzRecords.page.restored", { count: result?.restored ?? 0 }));
+      if (target.site) {
+        const name = target.site.site;
+        unselect((status?.records ?? []).filter((r) => r.site === name).map((r) => r.id));
+      } else unselect((target.rows ?? []).map((r) => r.id));
+    } catch (e) {
+      Toast.error(e);
+    }
+    refresh();
+  }
 
   const onDeleted = (deleted: boolean) => {
     setAsk(null);
@@ -435,15 +575,15 @@ export const RecordsPage: React.FC = () => {
           </p>
 
           <div className="inz-records-states">
-            {(["ready", "missing", "imported"] as FileState[]).map((s) => (
+            {VIEWS.map((s) => (
               <Button
                 key={s}
-                variant={state === s ? "primary" : "secondary"}
+                variant={view === s ? "primary" : "secondary"}
                 className="inz-records-state"
-                onClick={() => setState(state === s ? "" : s)}
+                onClick={() => setView(view === s ? "" : s)}
               >
                 <span className="inz-records-state-count">{status.counts[s]}</span>
-                <span>{text(STATE_TEXT[s])}</span>
+                <span>{text(VIEW_TEXT[s])}</span>
               </Button>
             ))}
             <Button
@@ -468,6 +608,7 @@ export const RecordsPage: React.FC = () => {
                     <th className="text-right">{text("inzRecords.page.ready")}</th>
                     <th className="text-right">{text("inzRecords.page.missing")}</th>
                     <th className="text-right">{text("inzRecords.page.imported")}</th>
+                    <th className="text-right">{text("inzRecords.page.deleted_col")}</th>
                     <th />
                   </tr>
                 </thead>
@@ -488,18 +629,49 @@ export const RecordsPage: React.FC = () => {
                       <td className="text-right">{s.ready}</td>
                       <td className="text-right">{s.missing}</td>
                       <td className="text-right">{s.imported}</td>
+                      <td className="text-right">{s.deleted}</td>
                       <td className="text-right text-nowrap">
-                        <Button variant="link" size="sm" className="py-0" onClick={() => selectSite(s.site)}>
-                          {text("inzRecords.page.select_site")}
-                        </Button>
                         <Button
                           variant="link"
                           size="sm"
-                          className="py-0 text-danger"
-                          onClick={() => setAsk({ site: s })}
+                          className="py-0"
+                          disabled={!(inDeleted ? s.deleted : s.records)}
+                          onClick={() => selectSite(s.site)}
                         >
-                          {text("inzRecords.page.delete_site")}
+                          {text("inzRecords.page.select_site")}
                         </Button>
+                        {inDeleted ? (
+                          <>
+                            <Button
+                              variant="link"
+                              size="sm"
+                              className="py-0"
+                              disabled={!s.deleted}
+                              onClick={() => restore({ site: s })}
+                            >
+                              {text("inzRecords.page.restore_site")}
+                            </Button>
+                            <Button
+                              variant="link"
+                              size="sm"
+                              className="py-0 text-danger"
+                              disabled={!s.deleted}
+                              onClick={() => setAsk({ site: s, purge: true })}
+                            >
+                              {text("inzRecords.page.purge_site")}
+                            </Button>
+                          </>
+                        ) : (
+                          <Button
+                            variant="link"
+                            size="sm"
+                            className="py-0 text-danger"
+                            disabled={!s.records}
+                            onClick={() => setAsk({ site: s })}
+                          >
+                            {text("inzRecords.page.delete_site")}
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -509,42 +681,13 @@ export const RecordsPage: React.FC = () => {
           ) : null}
 
           <div className="inz-records-filters">
-            <Form.Control
-              size="sm"
-              type="search"
+            <SearchInput
               className="inz-records-search"
-              placeholder={text("inzRecords.page.search")}
+              title={text("inzRecords.page.search")}
               value={search}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.currentTarget.value)}
+              onChange={setSearch}
             />
-            <Form.Control
-              as="select"
-              size="sm"
-              className="inz-records-select"
-              value={site}
-              onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setSite(e.currentTarget.value)}
-            >
-              <option value="">{text("inzRecords.page.all_sites")}</option>
-              {status.bySite.map((s) => (
-                <option key={s.site} value={s.site}>
-                  {s.site}
-                </option>
-              ))}
-            </Form.Control>
-            <Form.Control
-              as="select"
-              size="sm"
-              className="inz-records-select"
-              value={state}
-              onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setState(e.currentTarget.value as FileState | "")}
-            >
-              <option value="">{text("inzRecords.page.all_states")}</option>
-              {(["ready", "missing", "imported"] as FileState[]).map((s) => (
-                <option key={s} value={s}>
-                  {text(STATE_TEXT[s])}
-                </option>
-              ))}
-            </Form.Control>
+            <SiteSelect sites={status.bySite} value={site} deleted={inDeleted} onChange={setSite} />
             <span className="text-muted">
               {text("inzRecords.page.shown", { shown: shown.length, total: visible.length })}
             </span>
@@ -553,16 +696,29 @@ export const RecordsPage: React.FC = () => {
           {selected.size ? (
             <div className="inz-records-bulk">
               <span>{text("inzRecords.selected", { count: selected.size })}</span>
-              <Button
-                size="sm"
-                disabled={!selectedRows.some((r) => r.files.some((f) => f.found.length))}
-                onClick={() => importRows(selectedRows, true)}
-              >
-                {text("inzRecords.page.import_selected", { count: selected.size })}
-              </Button>
-              <Button size="sm" variant="danger" onClick={() => setAsk({ rows: selectedRows })}>
-                {text("inzRecords.page.delete_selected", { count: selected.size })}
-              </Button>
+              {inDeleted ? (
+                <>
+                  <Button size="sm" variant="secondary" onClick={() => restore({ rows: selectedRows })}>
+                    {text("inzRecords.page.restore_selected", { count: selected.size })}
+                  </Button>
+                  <Button size="sm" variant="danger" onClick={() => setAsk({ rows: selectedRows, purge: true })}>
+                    {text("inzRecords.page.purge_selected", { count: selected.size })}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    size="sm"
+                    disabled={!selectedRows.some((r) => r.files.some((f) => f.found.length))}
+                    onClick={() => importRows(selectedRows, true)}
+                  >
+                    {text("inzRecords.page.import_selected", { count: selected.size })}
+                  </Button>
+                  <Button size="sm" variant="danger" onClick={() => setAsk({ rows: selectedRows })}>
+                    {text("inzRecords.page.delete_selected", { count: selected.size })}
+                  </Button>
+                </>
+              )}
               <Button size="sm" variant="secondary" onClick={() => setSelected(new Set())}>
                 {text("inzRecords.page.clear")}
               </Button>
@@ -631,6 +787,11 @@ export const RecordsPage: React.FC = () => {
                         <td className="d-none d-md-table-cell">{row.site}</td>
                         <td>
                           <Badge variant={STATE_VARIANT[row.state]}>{text(STATE_TEXT[row.state])}</Badge>
+                          {row.deleted ? (
+                            <Badge variant="dark" className="ml-1">
+                              {text("inzRecords.page.deleted_state")}
+                            </Badge>
+                          ) : null}
                         </td>
                         <td className="d-none d-lg-table-cell">
                           <EntityLinks found={found} />
@@ -647,6 +808,8 @@ export const RecordsPage: React.FC = () => {
                               row={row}
                               onImport={() => importRows([row], true)}
                               onDelete={() => setAsk({ rows: [row] })}
+                              onRestore={() => restore({ rows: [row] })}
+                              onPurge={() => setAsk({ rows: [row], purge: true })}
                             />
                           </td>
                         </tr>

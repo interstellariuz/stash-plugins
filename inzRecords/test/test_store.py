@@ -64,23 +64,82 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(got["record"]["title"], "T")
         self.assertIsNone(store.op_get(self.db, {"site": "s", "key": "missing"}))
 
-    def test_delete_records_and_site(self):
+    def deleted(self):
+        return dict(((site, key), at is not None) for site, key, at in
+                    self.db.execute("SELECT site, key, deleted_at FROM records"))
+
+    def test_delete_marks_records_and_site(self):
         self.put("s", "k1", record("https://s/1", video("one.mp4")))
         self.put("s", "k2", record("https://s/2", video("two.mp4")))
         self.put("t", "k3", record("https://t/3", video("three.mp4")))
 
         deleted = store.op_delete(self.db, {"records": [{"site": "s", "key": "k1"}, {"site": "s", "key": "gone"}]})
         self.assertEqual(deleted, {"deleted": 1})
-        self.assertEqual(store.op_lookup(self.db, {"names": ["one.mp4"]})["hits"], {})
+        # Kept and still found: the menu import sees deleted records
+        self.assertEqual(list(store.op_lookup(self.db, {"names": ["one.mp4"]})["hits"]), ["one.mp4"])
 
+        # Already deleted ones are not counted again
         self.assertEqual(store.op_delete(self.db, {"site": "s"}), {"deleted": 1})
-        self.assertEqual(store.op_stats(self.db, {}), {"records": 1, "sites": {"t": 1}})
+        self.assertEqual(self.deleted(), {("s", "k1"): True, ("s", "k2"): True, ("t", "k3"): False})
+        summary = {r["key"]: r["deletedAt"] for r in store.op_summary(self.db, {})["records"]}
+        self.assertIsNotNone(summary["k1"])
+        self.assertIsNone(summary["k3"])
+
+    def test_put_keeps_a_deleted_record_deleted(self):
+        self.put("s", "k", record("https://s/1", video("old.mp4")))
+        store.op_delete(self.db, {"records": [{"site": "s", "key": "k"}]})
+        result = self.put("s", "k", record("https://s/1", video("new.mp4"), title="New"))
+        self.assertTrue(result["deleted"])
+        self.assertEqual(self.deleted(), {("s", "k"): True})
+        self.assertEqual(store.op_get(self.db, {"site": "s", "key": "k"})["record"]["title"], "New")
+        self.assertFalse(self.put("s", "other", record("https://s/2"))["deleted"])
+
+    def test_restore(self):
+        self.put("s", "k1", record("https://s/1"))
+        self.put("s", "k2", record("https://s/2"))
+        store.op_delete(self.db, {"site": "s"})
+        self.assertEqual(store.op_restore(self.db, {"records": [{"site": "s", "key": "k1"}]}), {"restored": 1})
+        self.assertEqual(self.deleted(), {("s", "k1"): False, ("s", "k2"): True})
+        self.assertEqual(store.op_restore(self.db, {"site": "s"}), {"restored": 1})
+        self.assertEqual(self.deleted(), {("s", "k1"): False, ("s", "k2"): False})
+
+    def test_purge_only_drops_deleted_records(self):
+        self.put("s", "k1", record("https://s/1", video("one.mp4")))
+        self.put("s", "k2", record("https://s/2", video("two.mp4")))
+        self.put("t", "k3", record("https://t/3", video("three.mp4")))
+        store.op_delete(self.db, {"records": [{"site": "s", "key": "k1"}, {"site": "t", "key": "k3"}]})
+
+        self.assertEqual(store.op_purge(self.db, {"site": "s"}), {"purged": 1})
+        self.assertEqual(store.op_purge(self.db, {"records": [{"site": "s", "key": "k2"}]}), {"purged": 0})
+        self.assertEqual(store.op_purge(self.db, {"records": [{"site": "t", "key": "k3"}]}), {"purged": 1})
+        self.assertEqual(store.op_stats(self.db, {}), {"records": 1, "sites": {"s": 1}})
         names = self.db.execute("SELECT name FROM names").fetchall()
-        self.assertEqual(names, [("three.mp4",)])
+        self.assertEqual(names, [("two.mp4",)])
+
+        # A push after a purge is a new record
+        self.assertFalse(self.put("s", "k1", record("https://s/1"))["deleted"])
+
+    def test_old_store_gets_the_column(self):
+        path = os.path.join(self.dir.name, "old", "records.sqlite")
+        os.makedirs(os.path.dirname(path))
+        old = store.sqlite3.connect(path)
+        old.executescript(
+            "CREATE TABLE records (site TEXT NOT NULL, key TEXT NOT NULL, record TEXT NOT NULL, "
+            "updated_at TEXT NOT NULL, PRIMARY KEY (site, key));"
+            "INSERT INTO records VALUES ('s', 'k', '{}', '2026-01-01T00:00:00Z');")
+        old.commit()
+        old.close()
+        db = store.connect(path)
+        try:
+            self.assertEqual(store.op_delete(db, {"site": "s"}), {"deleted": 1})
+            self.assertIsNotNone(store.op_summary(db, {})["records"][0]["deletedAt"])
+        finally:
+            db.close()
 
     def test_delete_needs_a_target(self):
-        with self.assertRaises(ValueError):
-            store.op_delete(self.db, {})
+        for op in (store.op_delete, store.op_restore, store.op_purge):
+            with self.assertRaises(ValueError):
+                op(self.db, {})
 
     def test_summary_lists_saved_files_and_the_last_record(self):
         self.put("s", "k1", record("https://s/1", video("one.mp4"), video("link.mp4", saved_at=None),

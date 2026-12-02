@@ -503,6 +503,23 @@ export function buildJobs(nodes: PlanNode[], plans: Map<string, EntityPlan>, st:
   return Array.from(jobs.values());
 }
 
+/**
+ * Records an import went through for: the node was included and nothing it
+ * writes (its own update, an owned related entity, a link) failed. `failed`
+ * holds entity keys.
+ */
+export function importedRecords(nodes: PlanNode[], st: UiState, failed: Set<string>): string[] {
+  const ids = new Set<string>();
+  for (const node of nodes) {
+    if (!node.entry || st.excluded.has(node.entity.key) || failed.has(node.entity.key)) continue;
+    const relFailed = node.related.some(
+      (r) => !st.excluded.has(r.key) && (r.owner || r.link) && failed.has(r.entity.key)
+    );
+    if (!relFailed) ids.add(recordId(node.entry));
+  }
+  return Array.from(ids);
+}
+
 /** A studio, tag or performer the records name that Stash does not have (or has twice) */
 export interface Miss {
   kind: R.DictKind;

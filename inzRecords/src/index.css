@@ -39,49 +39,27 @@
   margin-bottom: 0.5rem;
 }
 
+/* Field rows: Stash's scrape dialog markup, indented under their entity */
 .inz-records-fields {
-  margin-left: 2.5rem;
-}
-
-.inz-records-field {
-  align-items: baseline;
-  display: grid;
-  gap: 0.1rem 0.5rem;
-  grid-template-columns: 1.5rem 7rem minmax(0, 1fr) 1rem minmax(0, 1.4fr) auto;
-  padding: 0.1rem 0;
-}
-
-.inz-records-field > span {
-  overflow-wrap: anywhere;
-}
-
-.inz-records-before {
-  white-space: pre-line;
-}
-
-.inz-records-input {
-  flex: 1 1 auto;
-  min-width: 0;
+  margin-bottom: 0.5rem;
+  margin-left: 1.5rem;
 }
 
 textarea.inz-records-input {
   resize: vertical;
 }
 
-.inz-records-input-changed {
-  border-color: #17a2b8;
+/* A read-only control holding tag or performer badges */
+.inz-records-badges {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: calc(1.5em + 0.75rem + 2px);
+  min-width: 0;
+  padding: 0.125rem 0.25rem;
 }
 
-.inz-records-reset {
-  padding: 0 0.25rem;
-}
-
-.inz-records-more {
-  padding-left: 2rem;
-}
-
-.inz-records-added {
-  grid-column: 3 / -1;
+.inz-records-badges > .tag-item {
+  margin: 2px;
 }
 
 .inz-records-chip {
@@ -156,8 +134,16 @@ textarea.inz-records-input {
   max-width: 32rem;
 }
 
-.inz-records-select {
-  width: auto;
+.inz-records-site-select {
+  flex: 0 1 16rem;
+  min-width: 12rem;
+}
+
+.inz-records-site-option {
+  align-items: center;
+  display: flex;
+  gap: 0.5rem;
+  justify-content: space-between;
 }
 
 .inz-records-bulk {
@@ -239,22 +225,6 @@ textarea.inz-records-input {
 
 @media (max-width: 576px) {
   .inz-records-fields {
-    margin-left: 1rem;
-  }
-
-  .inz-records-field {
-    grid-template-columns: 1.5rem minmax(0, 1fr);
-  }
-
-  .inz-records-field > .inz-records-before,
-  .inz-records-field > .inz-records-arrow,
-  .inz-records-field > .inz-records-after,
-  .inz-records-field > .inz-records-replaces,
-  .inz-records-added {
-    grid-column: 2;
-  }
-
-  .inz-records-field > .inz-records-arrow {
-    display: none;
+    margin-left: 0;
   }
 }

@@ -6,7 +6,9 @@ Called through runPluginOperation; args.op picks the operation:
     lookup   {names: [...]}       every record that has a file of that name
     get      {site, key}          one record, or null
     delete   {records: [{site, key}]} or {site}
-                                  drop records with their file names
+                                  mark records deleted; a later put keeps them so
+    restore  same targets         clear the mark
+    purge    same targets         drop deleted records with their file names
     stats    {}                   record counts per site
     summary  {}                   per-record digest for the records page
 
@@ -26,6 +28,8 @@ CREATE TABLE IF NOT EXISTS records (
     key        TEXT NOT NULL,
     record     TEXT NOT NULL,
     updated_at TEXT NOT NULL,
+    -- set while deleted: remembered, so a push of the same record does not revive it
+    deleted_at TEXT,
     PRIMARY KEY (site, key)
 );
 CREATE TABLE IF NOT EXISTS names (
@@ -68,6 +72,10 @@ def connect(path):
     # Several pushes can land at once, each in its own process
     db.execute("PRAGMA journal_mode=WAL")
     db.executescript(SCHEMA)
+    # Stores created before deleted_at
+    columns = {row[1] for row in db.execute("PRAGMA table_info(records)")}
+    if "deleted_at" not in columns:
+        db.execute("ALTER TABLE records ADD COLUMN deleted_at TEXT")
     return db
 
 
@@ -123,8 +131,12 @@ def op_put(db, args):
             [(name, site, key, slot) for name, slot in names],
         )
 
-    log("d", "stored %s %s (%d file names)" % (site, key, len(names)))
-    return {"site": site, "key": key, "names": len(names)}
+        deleted = db.execute(
+            "SELECT deleted_at IS NOT NULL FROM records WHERE site = ? AND key = ?", (site, key)
+        ).fetchone()[0] == 1
+
+    log("d", "stored %s %s (%d file names%s)" % (site, key, len(names), ", deleted" if deleted else ""))
+    return {"site": site, "key": key, "names": len(names), "deleted": deleted}
 
 
 def op_lookup(db, args):
@@ -176,27 +188,54 @@ def op_get(db, args):
     return {"site": site, "key": key, "record": json.loads(row[0]), "updatedAt": row[1]}
 
 
-def op_delete(db, args):
+def targets(args):
+    """WHERE clause and parameters for {site} or {records: [{site, key}]}."""
     if args.get("site") is not None:
-        site = need_str(args, "site")
-        with db:
-            db.execute("DELETE FROM names WHERE site = ?", (site,))
-            deleted = db.execute("DELETE FROM records WHERE site = ?", (site,)).rowcount
-        log("i", "deleted %d records of %s" % (deleted, site))
-        return {"deleted": deleted}
-
+        return [("site = ?", (need_str(args, "site"),))]
     items = args.get("records")
     if not isinstance(items, list):
         raise ValueError("records must be a list of {site, key}, or site a string")
-    pairs = [(need_str(i, "site"), need_str(i, "key")) for i in items if isinstance(i, dict)]
+    return [("site = ? AND key = ?", (need_str(i, "site"), need_str(i, "key")))
+            for i in items if isinstance(i, dict)]
+
+
+def op_delete(db, args):
+    stamp = now()
     deleted = 0
     with db:
-        for site, key in pairs:
-            db.execute("DELETE FROM names WHERE site = ? AND key = ?", (site, key))
+        for where, params in targets(args):
             deleted += db.execute(
-                "DELETE FROM records WHERE site = ? AND key = ?", (site, key)).rowcount
+                "UPDATE records SET deleted_at = ? WHERE %s AND deleted_at IS NULL" % where,
+                (stamp,) + params).rowcount
     log("i", "deleted %d records" % deleted)
     return {"deleted": deleted}
+
+
+def op_restore(db, args):
+    restored = 0
+    with db:
+        for where, params in targets(args):
+            restored += db.execute(
+                "UPDATE records SET deleted_at = NULL WHERE %s AND deleted_at IS NOT NULL" % where,
+                params).rowcount
+    log("i", "restored %d records" % restored)
+    return {"restored": restored}
+
+
+def op_purge(db, args):
+    """Only records already deleted: a stray call cannot wipe live ones."""
+    purged = 0
+    with db:
+        for where, params in targets(args):
+            pairs = db.execute(
+                "SELECT site, key FROM records WHERE %s AND deleted_at IS NOT NULL" % where,
+                params).fetchall()
+            for site, key in pairs:
+                db.execute("DELETE FROM names WHERE site = ? AND key = ?", (site, key))
+                purged += db.execute(
+                    "DELETE FROM records WHERE site = ? AND key = ?", (site, key)).rowcount
+    log("i", "purged %d records" % purged)
+    return {"purged": purged}
 
 
 def op_stats(db, _args):
@@ -207,8 +246,8 @@ def op_stats(db, _args):
 def op_summary(db, _args):
     records = []
     last = None
-    for site, key, raw, updated_at in db.execute(
-            "SELECT site, key, record, updated_at FROM records ORDER BY site, key"):
+    for site, key, raw, updated_at, deleted_at in db.execute(
+            "SELECT site, key, record, updated_at, deleted_at FROM records ORDER BY site, key"):
         record = json.loads(raw)
         files = [
             {"name": disk_name(d), "kind": d.get("kind") or ""}
@@ -223,6 +262,7 @@ def op_summary(db, _args):
             "date": record.get("date") or "",
             "studio": record.get("studio") or "",
             "updatedAt": updated_at,
+            "deletedAt": deleted_at,
             "files": files,
         }
         records.append(entry)
@@ -236,6 +276,8 @@ OPS = {
     "lookup": op_lookup,
     "get": op_get,
     "delete": op_delete,
+    "restore": op_restore,
+    "purge": op_purge,
     "stats": op_stats,
     "summary": op_summary,
 }

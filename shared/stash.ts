@@ -31,6 +31,8 @@ export interface IPluginApi {
     Bootstrap: Record<string, Compound>;
     FontAwesomeSolid: Record<string, unknown>;
     Intl: { useIntl: () => Intl };
+    // react-select, the one Stash's own selects are built on
+    ReactSelect: { default: Component };
     ReactRouterDOM: {
       Link: Component;
       NavLink: Component;

@@ -1,11 +1,11 @@
 /** Small pieces the dialog and the records page share. */
 
-import { Bootstrap, React, Router } from "../../shared/stash";
+import { Bootstrap, PluginApi, React, Router } from "../../shared/stash";
 import { entityName, entityPath, type Entity, type Kind } from "./plan";
 import type { FoundEntity } from "./status";
 import { useStashText, type StashText } from "./text";
 
-const { Form } = Bootstrap;
+const { Button, Form } = Bootstrap;
 const { Link } = Router;
 
 /** A checkbox that reports Shift: shiftKey lives on the click, not the change */
@@ -62,5 +62,46 @@ export const EntityLinks: React.FC<{ found: FoundEntity[] }> = ({ found }) => {
         </Link>
       ))}
     </>
+  );
+};
+
+/**
+ * Stash's list search box (Shared/ClearableInput, not on PluginApi): same
+ * markup and classes, so its own CSS styles it.
+ */
+export const SearchInput: React.FC<{
+  value: string;
+  onChange: (value: string) => void;
+  title?: string;
+  className?: string;
+}> = ({ value, onChange, title, className }) => {
+  const stash = useStashText();
+  const { Icon } = PluginApi.components;
+  const ref = React.useRef<HTMLInputElement | null>(null);
+  return (
+    <div className={`clearable-input-group search-term-input${className ? ` ${className}` : ""}`}>
+      <Form.Control
+        ref={ref}
+        className="clearable-text-field"
+        placeholder={`${stash("actions.search", "Search")}…`}
+        title={title}
+        value={value}
+        onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange(e.currentTarget.value)}
+        onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => e.key === "Escape" && ref.current?.blur()}
+      />
+      {value ? (
+        <Button
+          variant="secondary"
+          className="clearable-text-field-clear"
+          title={stash("actions.clear", "Clear")}
+          onClick={() => {
+            onChange("");
+            ref.current?.focus();
+          }}
+        >
+          <Icon icon={PluginApi.libraries.FontAwesomeSolid.faTimes} />
+        </Button>
+      ) : null}
+    </div>
   );
 };

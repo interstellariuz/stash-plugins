@@ -189,14 +189,16 @@ Records are matched to entities **by file name**: a file's `basename` against th
 
 #### The dialog
 
-Every entity gets a row: what changes field by field, scalar fields as "before → after" (marked
-`replaces` when a value is already there), lists as additions only. Each field has its own switch,
-all on by default.
+Every entity gets a row; expanded, it lists every field laid out like Stash's *Scrape Results*
+dialog: the field name, the entity's value under *Existing*, the record's under *From record*.
+The ✓/✗ button in front of each side picks which one is kept; the record's side is picked by
+default. Fields the record leaves alone are shown too, empty ones included, so a scene that is
+already up to date can still be corrected here.
 
-- Title, code, date, details and URLs (one per line) are **editable**: the "after" side is a field
-  holding the record's value, ↺ puts it back. *All fields* shows the ones the record leaves alone,
-  empty ones included, so a scene that is already up to date can still be corrected here.
-- Every performer and tag the record adds is its own chip; a click leaves it out.
+- Title, code, date, details and URLs (one per line) are **editable** on the record's side;
+  typing picks that side, ↺ puts the record's value back.
+- Performers and tags: the record's side lists the entity's ones plus each one the record adds;
+  a click on an added one leaves it out, the row's ✓/✗ switches all of them.
 - `custom_fields.source` (the direct file link) has a switch too, and goes along with other
   changes, never on its own. The plugin setting *Leave the source field off* starts it switched
   off.
@@ -224,18 +226,24 @@ The field logic is a port of the stash CLI (`stash/ops/records.mjs`, `ops/lookup
 Records, files and sites received, and when the last record arrived (a click shows it). Every
 record is in one of three states — *ready to import* (a downloaded file is in Stash, the entity
 does not have the record's URL yet), *not in Stash yet* (no scene or gallery carries the file
-name: not scanned, or renamed on disk) and *imported*. The three counters filter the table;
-*Import all ready* opens the dialog on everything that is ready.
+name: not scanned, or renamed on disk) and *imported* — or *deleted*. The four counters filter
+the table, which opens on *Ready to import*; with none pressed it shows every record that is not
+deleted. *Import all ready* opens the dialog on everything that is ready.
 
 - **Sites**: counts per site; a site name filters, *select* adds its records to the selection,
-  *delete…* drops all of them.
-- **The table**: search (title, URL, studio, file names), site and state filters, sorting by
-  record, site, state or arrival. A row opens to the record itself — fields, performers, tags,
-  description and every download with the scene or gallery it landed in — with *Import* (its
-  entities, imported or not) and *Delete…*.
+  *delete…* deletes all of them (in the *Deleted* view: *restore* and *delete permanently…*).
+- **The table**: search (title, URL, studio, file names) and a site picker with the ready count
+  of each site, both Stash's own controls; sorting by record, site, state or arrival. A row opens
+  to the record itself — fields, performers, tags, description and every download with the scene
+  or gallery it landed in — with *Import* (its entities, imported or not) and *Delete…*.
 - **Selection**: checkboxes, Shift+click for a range. *Import N* opens the dialog on the selected
-  records' entities, *Delete N…* drops them from the store after a confirmation. Deleting touches
-  only the store; a push from the userscript sends a record again.
+  records' entities; the ones it went through for drop out of the selection. *Delete N…* deletes
+  them after a confirmation.
+- **Deleting** touches only the store, and is remembered: a push from the userscript updates a
+  deleted record but leaves it deleted, so it never comes back as ready to import. Deleted
+  records are listed under *Deleted*, with *Restore* and *Delete permanently…*; only the latter
+  forgets them, after which a push sends the record again as a new one. *Import from records…*
+  in Stash's menus still finds deleted records.
 - `/inz-records?site=…&key=…` opens on one record — the dialog's *record* link.
 
 The badge in the navbar shows the ready count from the last check, refreshed at most every 10
@@ -253,7 +261,9 @@ called through `runPluginOperation`:
 | `put`     | `site`, `key`, `record` | upserts the record, re-indexes its names  |
 | `lookup`  | `names`               | every record holding a file of that name    |
 | `get`     | `site`, `key`         | one record, or `null`                       |
-| `delete`  | `records: [{site, key}]`, or `site` | drops records and their names |
+| `delete`  | `records: [{site, key}]`, or `site` | marks records deleted; a `put` keeps them so |
+| `restore` | same as `delete`      | clears the mark                             |
+| `purge`   | same as `delete`      | drops deleted records and their names       |
 | `stats`   | —                     | record counts per site                      |
 | `summary` | —                     | per-record digest for the records page      |
 

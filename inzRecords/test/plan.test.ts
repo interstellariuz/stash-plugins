@@ -7,8 +7,10 @@ import {
   buildPlans,
   collectMisses,
   emptyUiState,
+  importedRecords,
   nodeStatus,
   parseSettings,
+  recordId,
   recordPath,
   resolveNodes,
   toEntity,
@@ -220,6 +222,28 @@ test("collectMisses counts a name once per entity and keeps performer URLs", () 
   assert.deepEqual(collectMisses([n], plans, st()), [
     { kind: "performers", name: "Bob", status: "missing", count: 1, candidates: [], urls: ["https://site.com/p/bob"] },
   ]);
+});
+
+test("importedRecords: included nodes whose writes all went through", () => {
+  const gallery = toEntity("gallery", { id: 7, files: [{ basename: "a.zip" }] });
+  const rel = { key: "scene:1>gallery:7", entity: gallery, entry, link: null, owner: true, isTarget: false };
+  const withRel: PlanNode = { ...node, related: [rel] };
+  const other: PlanNode = {
+    ...node,
+    entity: { ...entity, key: "scene:2", id: "2" },
+    entry: { ...entry, key: "k2" },
+  };
+  const none: PlanNode = { ...node, entity: { ...entity, key: "scene:3", id: "3" }, entry: null };
+  const nodes = [withRel, other, none];
+
+  const k = recordId({ site: "s", key: "k" });
+  const k2 = recordId({ site: "s", key: "k2" });
+  assert.deepEqual(importedRecords(nodes, st(), new Set()), [k, k2]);
+  assert.deepEqual(importedRecords(nodes, st(), new Set(["scene:2"])), [k]);
+  assert.deepEqual(importedRecords(nodes, st(), new Set(["gallery:7"])), [k2]);
+  // the failed related entity was switched off: not this node's failure
+  assert.deepEqual(importedRecords(nodes, st({ excluded: new Set([rel.key]) }), new Set(["gallery:7"])), [k, k2]);
+  assert.deepEqual(importedRecords(nodes, st({ excluded: new Set(["scene:1"]) }), new Set()), [k2]);
 });
 
 test("parseSettings: the source field is on unless skipSource", () => {

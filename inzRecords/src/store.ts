@@ -74,7 +74,8 @@ export function getRecord(row: { site: string; key: string }) {
 /* -- The import dialog's request ------------------------------------------- */
 
 export interface ImportRequest extends Targets {
-  onDone?: () => void;
+  // record ids the import went through for
+  onDone?: (imported: string[]) => void;
 }
 
 export const dialog = {

@@ -25,6 +25,7 @@ import {
   buildPlans,
   collectMisses,
   emptyUiState,
+  importedRecords,
   isOn,
   nodeStatus,
   recordId,
@@ -41,6 +42,7 @@ import {
   type Miss,
   type NodeStatus,
   type PlanNode,
+  type Ref,
   type Related,
   type Settings,
   type Source,
@@ -51,141 +53,214 @@ import { closeImport, dialog, type ImportRequest } from "./store";
 import { TEXT, useStashText, useText, type TextId } from "./text";
 import { Check, EntityHead } from "./ui";
 
-const { Badge, Button, Form, Modal } = Bootstrap;
+const { Badge, Button, Col, Form, InputGroup, Modal, Row } = Bootstrap;
 const { Link } = Router;
 
+/** ✓ or ✗ before a value: which side of the row wins, as in Stash's scrape dialog */
+const SideButton: React.FC<{ selected: boolean; disabled: boolean; existing?: boolean; onClick: () => void }> = ({
+  selected,
+  disabled,
+  existing,
+  onClick,
+}) => {
+  const { Icon } = PluginApi.components;
+  const fa = PluginApi.libraries.FontAwesomeSolid;
+  return (
+    <InputGroup.Prepend className={existing ? "bg-secondary text-white border-secondary" : undefined}>
+      <Button variant="secondary" disabled={disabled} onClick={onClick}>
+        <Icon className={`fa-fw ${selected ? "text-success" : "text-muted"}`} icon={selected ? fa.faCheck : fa.faTimes} />
+      </Button>
+    </InputGroup.Prepend>
+  );
+};
+
+/** Stash's scrape dialog column heads, over each block of fields */
+const ColumnHeads: React.FC = () => {
+  const text = useText();
+  const stash = useStashText();
+  return (
+    <Row className="px-3 pt-2">
+      <Col lg={{ span: 9, offset: 3 }}>
+        <Row>
+          <Form.Label column lg="6" className="d-lg-block d-none column-label">
+            {stash("dialogs.scrape_results_existing", "Existing")}
+          </Form.Label>
+          <Form.Label column lg="6" className="d-lg-block d-none column-label">
+            {text("inzRecords.from_record")}
+          </Form.Label>
+        </Row>
+      </Col>
+    </Row>
+  );
+};
+
+const VALUE_CLASS = "bg-secondary text-white border-secondary";
+
+const lineCount = (...values: string[]) => Math.min(6, Math.max(2, ...values.map((v) => v.split("\n").length)));
+
+/** Every field of one entity: existing on the left, the record's on the right */
 const FieldRows: React.FC<{
   entity: Entity;
   plan: EntityPlan | undefined;
   st: UiState;
   disabled: boolean;
-  showAll: boolean;
-  onShowAll: () => void;
   onCheck: (key: string, on: boolean) => void;
+  onChecks: (keys: string[], on: boolean) => void;
   onEdit: (key: string, value: string | null) => void;
-}> = ({ entity, plan, st, disabled, showAll, onShowAll, onCheck, onEdit }) => {
+}> = ({ entity, plan, st, disabled, onCheck, onChecks, onEdit }) => {
   const text = useText();
+  const stash = useStashText();
   if (!plan) return null;
 
-  const visible = plan.rows.filter((row) => row.proposed || showAll || st.edits.has(rowKey(entity, row)));
-  const hidden = plan.rows.length - visible.length;
+  const existingLabel = stash("dialogs.scrape_results_existing", "Existing");
+  const recordLabel = text("inzRecords.from_record");
 
-  const renderValue = (row: FieldRow, key: string, on: boolean) => {
+  const badges = (items: Ref[]) =>
+    items.map((item) => (
+      <Badge key={item.id} variant="secondary" className="tag-item">
+        {item.name}
+      </Badge>
+    ));
+
+  /** [existing side, record side, row selected] */
+  const sides = (row: FieldRow, key: string, on: boolean): [React.ReactNode, React.ReactNode, boolean] => {
     if (row.type === "list") {
-      return (
-        <span className="inz-records-added">
-          {(row.added ?? []).map((item) => {
-            const itemKey = `${key}|${item.id}`;
-            const itemOn = isOn(st, itemKey, true);
-            return (
-              <Badge
-                key={item.id}
-                as="button"
-                type="button"
-                variant={itemOn ? "secondary" : "dark"}
-                className={`mr-1 inz-records-chip${itemOn ? "" : " inz-records-chip-off"}`}
-                disabled={disabled}
-                onClick={() => onCheck(itemKey, !itemOn)}
-              >
-                {itemOn ? "+" : "−"} {item.name}
-              </Badge>
-            );
-          })}
-        </span>
+      const current = row.field === "tag_ids" ? entity.tags : entity.performers;
+      const added = (row.added ?? []).map((item) => ({ item, itemKey: `${key}|${item.id}` }));
+      const anyOn = added.some((a) => isOn(st, a.itemKey, true));
+      const box = (children: React.ReactNode) => (
+        <div className={`form-control ${VALUE_CLASS} inz-records-badges`}>{children}</div>
       );
+      return [
+        box(badges(current)),
+        box(
+          <>
+            {badges(current)}
+            {added.map(({ item, itemKey }) => {
+              const itemOn = isOn(st, itemKey, true);
+              return (
+                <Badge
+                  key={item.id}
+                  as="button"
+                  type="button"
+                  variant="secondary"
+                  className={`tag-item inz-records-chip${itemOn ? "" : " inz-records-chip-off"}`}
+                  disabled={disabled}
+                  onClick={() => onCheck(itemKey, !itemOn)}
+                >
+                  {itemOn ? "+" : "−"} {item.name}
+                </Badge>
+              );
+            })}
+          </>
+        ),
+        anyOn,
+      ];
     }
 
-    const before = <span className="inz-records-before text-muted">{row.before || text("inzRecords.empty")}</span>;
-    const arrow = <span className="inz-records-arrow">→</span>;
-
     if (row.type === "studio" || row.type === "source") {
-      return (
-        <>
-          {before}
-          {arrow}
-          <span className="inz-records-after">{row.after}</span>
-          {row.before && on ? (
-            <Badge variant="warning" className="inz-records-replaces">
-              {text("inzRecords.replaces")}
-            </Badge>
-          ) : (
-            <span />
-          )}
-        </>
+      const field = (value: string) => (
+        <Form.Control readOnly className={VALUE_CLASS} value={value} placeholder={row.label} />
       );
+      return [field(row.before), field(row.after), on];
     }
 
     const value = st.edits.get(key) ?? row.after;
-    const changed = rowPatch(entity, row, { ...st, checks: new Map([[key, true]]) }) !== null;
-    const edited = st.edits.has(key);
-    return (
+    const multi = row.type !== "text";
+    const rows = multi ? lineCount(row.before, value) : undefined;
+    const as = multi ? "textarea" : "input";
+    return [
+      <Form.Control
+        readOnly
+        as={as}
+        rows={rows}
+        className={`${VALUE_CLASS} inz-records-input`}
+        value={row.before}
+        placeholder={row.label}
+      />,
       <>
-        {before}
-        {arrow}
-        <span className="inz-records-after d-flex align-items-start">
-          <Form.Control
-            size="sm"
-            as={row.type === "text" ? "input" : "textarea"}
-            rows={row.type === "text" ? undefined : Math.min(6, Math.max(2, value.split("\n").length))}
-            className={`inz-records-input${changed && on ? " inz-records-input-changed" : ""}`}
-            value={value}
-            placeholder={row.type === "urls" ? text("inzRecords.urls_hint") : undefined}
-            disabled={disabled || !on}
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-              const next = e.currentTarget.value;
-              onEdit(key, next === row.after ? null : next);
-            }}
-          />
-          {edited ? (
+        <Form.Control
+          as={as}
+          rows={rows}
+          className={`${VALUE_CLASS} inz-records-input`}
+          value={value}
+          placeholder={row.type === "urls" ? text("inzRecords.urls_hint") : row.label}
+          disabled={disabled}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+            const next = e.currentTarget.value;
+            onEdit(key, next === row.after ? null : next);
+            // typing a value means using it
+            if (!on) onCheck(key, true);
+          }}
+        />
+        {st.edits.has(key) ? (
+          <InputGroup.Append>
             <Button
-              variant="link"
-              size="sm"
-              className="inz-records-reset"
+              variant="secondary"
               title={text("inzRecords.reset")}
               disabled={disabled}
               onClick={() => onEdit(key, null)}
             >
               ↺
             </Button>
-          ) : null}
-        </span>
-        {row.before && changed && on ? (
-          <Badge variant="warning" className="inz-records-replaces">
-            {text("inzRecords.replaces")}
-          </Badge>
-        ) : (
-          <span />
-        )}
-      </>
-    );
+          </InputGroup.Append>
+        ) : null}
+      </>,
+      on,
+    ];
+  };
+
+  const choose = (row: FieldRow, key: string, use: boolean) => {
+    if (row.type === "list") onChecks((row.added ?? []).map((item) => `${key}|${item.id}`), use);
+    else onCheck(key, use);
   };
 
   return (
     <div className="inz-records-fields">
-      {visible.map((row) => {
+      <ColumnHeads />
+      {plan.rows.map((row) => {
         const key = rowKey(entity, row);
-        const on = isOn(st, key, row.defaultOn);
+        const [existing, offered, selected] = sides(row, key, isOn(st, key, row.defaultOn));
         return (
-          <div
+          <Row
             key={row.field}
-            className={`inz-records-field${row.type === "source" ? " text-muted" : ""}`}
+            className={`px-3 pt-2${row.type === "source" ? " text-muted" : ""}`}
+            data-field={row.field}
             title={row.type === "source" ? text("inzRecords.source_hint") : undefined}
           >
-            <span>
-              {row.type === "list" ? null : (
-                <Check id={key} checked={on} disabled={disabled} onChange={() => onCheck(key, !on)} />
-              )}
-            </span>
-            <span className="inz-records-label">{row.label}</span>
-            {renderValue(row, key, on)}
-          </div>
+            <Form.Label column lg="3">
+              {row.label}
+            </Form.Label>
+            <Col lg="9">
+              <Row>
+                <Form.Label column className="d-lg-none column-label">
+                  {existingLabel}
+                </Form.Label>
+                <Col lg="6">
+                  <InputGroup>
+                    <SideButton
+                      existing
+                      selected={!selected}
+                      disabled={disabled}
+                      onClick={() => choose(row, key, false)}
+                    />
+                    {existing}
+                  </InputGroup>
+                </Col>
+                <Form.Label column className="d-lg-none column-label">
+                  {recordLabel}
+                </Form.Label>
+                <Col lg="6">
+                  <InputGroup>
+                    <SideButton selected={selected} disabled={disabled} onClick={() => choose(row, key, true)} />
+                    {offered}
+                  </InputGroup>
+                </Col>
+              </Row>
+            </Col>
+          </Row>
         );
       })}
-      {hidden > 0 || showAll ? (
-        <Button variant="link" size="sm" className="inz-records-more" onClick={onShowAll}>
-          {showAll ? `▴ ${text("inzRecords.fewer_fields")}` : `▾ ${text("inzRecords.all_fields")} (+${hidden})`}
-        </Button>
-      ) : null}
     </div>
   );
 };
@@ -315,6 +390,12 @@ export const ImportDialog: React.FC<{ request: ImportRequest; onClose: () => voi
       checks.set(key, on);
       return { ...s, checks };
     });
+  const setChecks = (keys: string[], on: boolean) =>
+    setSt((s) => {
+      const checks = new Map(s.checks);
+      for (const key of keys) checks.set(key, on);
+      return { ...s, checks };
+    });
   const setEdit = (key: string, value: string | null) =>
     setSt((s) => {
       const edits = new Map(s.edits);
@@ -358,7 +439,7 @@ export const ImportDialog: React.FC<{ request: ImportRequest; onClose: () => voi
     await refetchActive();
     setBusy(null);
     if (done) Toast.success(text("inzRecords.imported_toast", { count: done, links }));
-    request.onDone?.();
+    request.onDone?.(importedRecords(nodes ?? [], st, new Set(failed.keys())));
     if (failed.size) setErrors(failed);
     else onClose();
   }
@@ -369,9 +450,8 @@ export const ImportDialog: React.FC<{ request: ImportRequest; onClose: () => voi
       plan={plans.get(entity.key)}
       st={st}
       disabled={disabled}
-      showAll={open.has(`${entity.key}|all`)}
-      onShowAll={() => toggleOpen(`${entity.key}|all`)}
       onCheck={setCheck}
+      onChecks={setChecks}
       onEdit={setEdit}
     />
   );
@@ -523,7 +603,7 @@ export const ImportDialog: React.FC<{ request: ImportRequest; onClose: () => voi
   ];
 
   return (
-    <Modal show size="xl" scrollable onHide={busy ? () => undefined : onClose} dialogClassName="inz-records-dialog">
+    <Modal show size="xl" scrollable onHide={busy ? () => undefined : onClose} dialogClassName="inz-records-dialog scrape-dialog">
       <Modal.Header closeButton={!busy}>
         <Modal.Title>
           {text("inzRecords.import")} — {text("inzRecords.selected", { count: requested })}
