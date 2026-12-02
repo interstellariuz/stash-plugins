@@ -286,7 +286,17 @@ Makes the image lightbox comfortable for photos. UI only, no backend.
   back on a photo, it shows the same zoom and the same spot, even after the window or fullscreen
   changed size. A photo seen for the first time opens the way Stash's display mode says (not
   at the previous photo's zoom), but **centred** — *Original* and *Fit horizontally* no longer
-  open at the top edge.
+  open at the top edge. On a portrait screen *Fit horizontally* fills the height instead: there,
+  fitting the width is the same as fitting the screen for almost every photo.
+- **Comfort fit** (`V`, or the lightbox options): a display mode of the plugin's own, over
+  Stash's. A photo shaped like the screen fills its long side — on a landscape screen a
+  landscape photo reaches the side edges; any other photo is fit to screen plus 10%. `Z` `X`
+  `C` or picking a display mode leave it.
+- **Aim at the upper part** (a setting): a photo that overflows the screen — `Z`, `C`, `V`,
+  `Space`, and the view a photo opens with — is placed with the middle of its second fifth
+  from the top (30% down, centred across) in the middle of the screen, where faces usually
+  are, rather than with its own middle. Once the photo has been dragged, panned or zoomed by
+  hand, the keys zoom about what is in view instead; `X` or `V` start over.
 - **The wheel zooms towards the cursor** and animates; a trackpad or a free-spinning wheel zooms
   directly. Wheel and `↑` / `↓` **stop at 100%** on the way through it. Shift swaps zoom and pan as in Stash, but **the wheel never changes the photo** —
   neither in *Pan Y* at the top or bottom edge nor with Shift held.
@@ -296,9 +306,11 @@ Makes the image lightbox comfortable for photos. UI only, no backend.
   at least 64 px) always stays in view, also after zooming or resizing, so it can be grabbed
   back. The wheel pans only up to the photo's edges.
   On touch the photo stays within the screen and centred on the axis where it fits.
-- **Keep zoom and position** (`V`, or the lightbox options): the next photo opens at the
-  previous one's zoom, relative to fit to screen, and at the same spot. `Z` `X` `C` or picking
-  a display mode leave it.
+- **Keep zoom and position** (`B`, or the lightbox options): the next photo opens at the
+  previous one's zoom, relative to fit to screen, and at the same spot. `Z` `X` `C` `V` or
+  picking a display mode leave it.
+- **No jump on arrival:** the neighbouring photos already wait at the zoom and spot they will
+  open with (remembered, kept or the display mode's), so they slide in as they will stay.
 - **Preloading:** two photos ahead and one behind are loaded and decoded in advance (both
   counts are settings), and the neighbouring slides are rendered off screen, so a slide no
   longer comes in black. Stash's own `content-visibility: auto` on the slides deferred that.
@@ -307,27 +319,36 @@ Makes the image lightbox comfortable for photos. UI only, no backend.
 - **Auto fullscreen** on open, switched in the plugin settings or in the lightbox options; both
   are the same setting. A browser that refuses fullscreen without a fresh click gets it on the
   first click or key inside the lightbox. With it on, `Esc` closes the lightbox in one press
-  instead of only leaving fullscreen; the fullscreen button still just leaves it.
-- **Touch:** a tap on the left 30% of the screen goes back, the rest goes forward; fast taps no
-  longer select text or raise Firefox's copy bar, and no longer close the lightbox when they
-  miss the photo. Pinch zooms towards the point between the fingers, and lifting one finger
-  no longer makes the photo jump to the other.
+  instead of only leaving fullscreen; the fullscreen button still just leaves it. On a phone,
+  Back in fullscreen closes the lightbox in one go, with or without auto fullscreen.
+- **The options popover** closes on a click or tap beside it — that press does nothing else —
+  and when the photo changes.
+- **Touch, as in Telegram:** swipe to change the photo — the next one follows the finger and
+  the swipe finishes from where it was let go; a quarter of the screen or a flick is enough,
+  less springs back. A zoomed photo pans to its edge first, then the swipe takes over. A tap
+  hides or shows the header and footer, which lie over the photo; in fullscreen they keep clear
+  of the screen edges, where Android's own gestures are. A double tap zooms in towards the
+  tap, and back out. Pinch zooms towards the point between the fingers, and lifting one finger
+  no longer makes the photo jump to the other. Fast taps no longer select text or raise
+  Firefox's copy bar.
 
 #### Keys
 
 | Default     | Action                                                                 |
 | ----------- | ---------------------------------------------------------------------- |
-| `Space`     | Fill the screen; again: 100%; a third time: back to where it started   |
+| `Space`     | Fill the screen; again: 100%; a third time: back to where it started — a step that would change nothing is skipped |
 | `↑` / `↓`   | Zoom in / out by 15%, animated                                         |
 | `Z`         | Display mode *Original*                                                |
 | `X`         | Display mode *Fit to screen*                                           |
 | `C`         | Display mode *Fit horizontally*                                        |
-| `V`         | Keep zoom and position on navigation, on / off                         |
+| `V`         | Comfort fit                                                            |
+| `B`         | Keep zoom and position on navigation, on / off                         |
 
 `Z` `X` `C` switch Stash's own display mode, as the lightbox options do: it is kept, and photos
-not zoomed yet open in it. The current photo takes the new mode's size in place. `Space` and the
-arrows act on the current photo only. All of them zoom about the middle of the visible part of
-the photo, so it stays where it was moved. Each key
+not zoomed yet open in it; `V` does the same for comfort fit. The current photo takes the new
+mode's size in place. `Space` and the arrows act on the current photo only. All of them zoom
+about the middle of the visible part of the photo, so it stays where it was moved — or, with
+*Aim at the upper part* and a photo not moved by hand, place it at the aim. Each key
 is a setting: a `KeyboardEvent.code` (`Space`, `ArrowUp`, `KeyZ`, `NumpadAdd`), a letter or
 digit (`Z`, `5`), or several separated by commas; empty restores the default, `none` turns the
 action off. Codes are physical keys, so they work under any keyboard layout. `←` `→` `Esc` and
@@ -337,12 +358,15 @@ action off. Codes are physical keys, so they work under any keyboard layout. `�
 
 Stash's `Lightbox` and `LightboxImage` are not patchable components, so the plugin works on the
 DOM: capture listeners on `window` take wheel, mouse, pointer and touch input on the lightbox
-photos before React sees it, the current photo's wrapper is placed through CSS variables applied
-with `!important` over React's inline transform, and navigation is handed back to Stash as
-`ArrowLeft`/`ArrowRight` keydowns. Stash's own options are read from the hidden inline copy of
+photos before React sees it, the current photo's wrapper and its neighbours' are placed through
+CSS variables applied with `!important` over React's inline transform, and navigation is handed
+back to Stash as `ArrowLeft`/`ArrowRight` keydowns; a swipe only adds a transform on top of
+Stash's carousel position and takes up Stash's own move when it comes. The options popover is
+closed through its own cog button. Stash's own options are read from the hidden inline copy of
 its options form. It depends on these class names: `Lightbox`, `Lightbox-display`,
 `Lightbox-carousel`, `Lightbox-carousel-image`, `Lightbox-carousel-image-wrapper`,
-`Lightbox-header-options-inline`. Preloading beyond the mounted neighbours reads the `images`
+`Lightbox-header`, `Lightbox-footer`, `Lightbox-header-options-inline`,
+`Lightbox-header-options-icon`, `popover`. Preloading beyond the mounted neighbours reads the `images`
 prop of Stash's Lightbox component from React's fiber; if that ever changes, only the extra
 preloading stops. Stash's *Reset zoom* button no longer appears, since Stash's
 own zoom stays at 1; `Z` and `X` take its place.

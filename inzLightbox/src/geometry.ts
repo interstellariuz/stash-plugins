@@ -36,17 +36,40 @@ export function coverScale(n: Size, b: Size): number {
   return Math.max(b.w / n.w, b.h / n.h);
 }
 
-/** Stash's calculateDefaultZoom (LightboxImage.tsx). */
+/** Fit to the screen's long side: on a portrait screen fit width equals fit to screen for most photos. */
+export function fitLongSideScale(n: Size, b: Size): number {
+  return b.h > b.w ? b.h / n.h : fitWidthScale(n, b);
+}
+
+/**
+ * Stash's calculateDefaultZoom (LightboxImage.tsx), except that Fit horizontally
+ * fills the height on a portrait screen.
+ */
 export function defaultScale(n: Size, b: Size, mode: DisplayMode, scaleUp: boolean): number {
   if (!scaleUp && n.w < b.w && n.h < b.h) return 1;
   switch (mode) {
     case "ORIGINAL":
       return 1;
     case "FIT_X":
-      return scaleUp ? fitWidthScale(n, b) : Math.min(fitWidthScale(n, b), 1);
+      return scaleUp ? fitLongSideScale(n, b) : Math.min(fitLongSideScale(n, b), 1);
     default:
       return scaleUp ? fitScreenScale(n, b) : Math.min(fitScreenScale(n, b), 1);
   }
+}
+
+/** Comfort fit's zoom past fit to screen when photo and screen differ in orientation. */
+export const COMFORT_ZOOM = 1.1;
+
+/**
+ * Comfort fit: a photo shaped like the screen fills its long side (the side
+ * margins on a landscape screen), any other is fit to screen plus 10%.
+ */
+export function comfortScale(n: Size, b: Size, scaleUp: boolean): number {
+  if (!scaleUp && n.w < b.w && n.h < b.h) return 1;
+  const fit = fitScreenScale(n, b);
+  const same = n.w >= n.h === b.w >= b.h;
+  const s = same ? Math.max(fit, b.w >= b.h ? b.w / n.w : b.h / n.h) : fit * COMFORT_ZOOM;
+  return scaleUp ? s : Math.min(s, 1);
 }
 
 export function clampScale(s: number, n: Size, b: Size): number {
@@ -103,6 +126,28 @@ export function visibleCenter(v: View, n: Size, b: Size): { x: number; y: number
 
 export function centered(s: number, n: Size, b: Size): View {
   return { s, x: (b.w - n.w * s) / 2, y: (b.h - n.h * s) / 2 };
+}
+
+/** The aim point, as fractions of the image: the middle of the second fifth from the top. */
+export const AIM = { x: 0.5, y: 0.3 };
+
+/** The aim point at the box centre, kept in bounds; centred on an axis where the image fits. */
+export function aimed(s: number, n: Size, b: Size): View {
+  return clampView({ s, x: b.w / 2 - AIM.x * n.w * s, y: b.h / 2 - AIM.y * n.h * s }, n, b);
+}
+
+/** No visible difference: within 0.5% in scale and a pixel in position. */
+export function sameView(a: View, b: View): boolean {
+  return Math.abs(a.s - b.s) <= 0.005 * Math.max(a.s, b.s) && Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1;
+}
+
+const SWIPE_SHARE = 0.25;
+const SWIPE_FLING = 0.4;
+
+/** A released swipe changes the photo: a quarter of the width, or a fling (px/ms) the same way. */
+export function swipeCommit(offset: number, velocity: number, width: number): boolean {
+  if (offset === 0) return false;
+  return Math.abs(offset) > width * SWIPE_SHARE || (Math.sign(velocity) === Math.sign(offset) && Math.abs(velocity) > SWIPE_FLING);
 }
 
 /** Rescale keeping the image point under (ax, ay) in place. */

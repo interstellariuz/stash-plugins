@@ -6,7 +6,15 @@
 
 export const PLUGIN_ID = "inzLightbox";
 
-export type Action = "fill" | "zoomIn" | "zoomOut" | "original" | "fitScreen" | "fitWidth" | "keepView";
+export type Action =
+  | "fill"
+  | "zoomIn"
+  | "zoomOut"
+  | "original"
+  | "fitScreen"
+  | "fitWidth"
+  | "comfortFit"
+  | "keepView";
 
 export interface Settings {
   autoFullscreen: boolean;
@@ -15,6 +23,10 @@ export interface Settings {
   indicator: boolean;
   /** the next image takes the previous one's zoom and position */
   keepView: boolean;
+  /** comfort fit replaces Stash's display mode */
+  comfortFit: boolean;
+  /** placements that overflow aim at the upper part, until the user moves the image */
+  aimUpper: boolean;
   /** off: Stash's own loading, slides off screen not rendered either */
   preload: boolean;
   /** images loaded and decoded ahead of / behind the current one */
@@ -31,7 +43,8 @@ const KEY_SETTINGS: [string, Action, string][] = [
   ["keyOriginal", "original", "Z"],
   ["keyFitScreen", "fitScreen", "X"],
   ["keyFitWidth", "fitWidth", "C"],
-  ["keyKeepView", "keepView", "V"],
+  ["keyComfortFit", "comfortFit", "V"],
+  ["keyKeepView", "keepView", "B"],
 ];
 
 const KEY_ALIASES: Record<string, string> = {
@@ -94,6 +107,8 @@ export function parseSettings(raw: Record<string, unknown>): Settings {
     smooth: raw.disableSmoothZoom !== true,
     indicator: raw.hideZoomIndicator !== true,
     keepView: raw.keepView === true,
+    comfortFit: raw.comfortFit === true,
+    aimUpper: raw.aimUpper === true,
     preload: raw.disablePreload !== true,
     preloadAhead: count(raw.preloadAhead, 2),
     preloadBehind: count(raw.preloadBehind, 1),
