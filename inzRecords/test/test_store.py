@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src")
 sys.path.insert(0, SRC)
@@ -142,9 +143,12 @@ class StoreTest(unittest.TestCase):
                 op(self.db, {})
 
     def test_summary_lists_saved_files_and_the_last_record(self):
-        self.put("s", "k1", record("https://s/1", video("one.mp4"), video("link.mp4", saved_at=None),
-                                   title="One", studio="St", date="2026-01-01"))
-        self.put("s", "k2", record("https://s/2", video("two.mp4", saved="Two.mp4")))
+        # Fixed stamps: two puts can land in the same millisecond
+        stamps = ["2026-11-01T00:00:00.000Z", "2026-11-01T00:00:01.000Z"]
+        with mock.patch.object(store, "now", side_effect=stamps):
+            self.put("s", "k1", record("https://s/1", video("one.mp4"), video("link.mp4", saved_at=None),
+                                       title="One", studio="St", date="2026-01-01"))
+            self.put("s", "k2", record("https://s/2", video("two.mp4", saved="Two.mp4")))
         summary = store.op_summary(self.db, {})
         first, second = summary["records"]
         self.assertEqual(first["files"], [{"name": "one.mp4", "kind": "video"}])
