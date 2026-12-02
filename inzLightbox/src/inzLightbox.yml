@@ -1,6 +1,6 @@
 name: INZ Lightbox
 description: Remembered per-photo zoom, smooth cursor-anchored zoom, hotkeys, auto fullscreen and steadier touch gestures for the image lightbox.
-version: 1.2.0
+version: 1.2.1
 
 ui:
   javascript:
@@ -16,6 +16,10 @@ settings:
     displayName: Auto fullscreen
     description: Enter fullscreen when the lightbox opens; Esc then closes the lightbox, not just fullscreen. Also in the lightbox options.
     type: BOOLEAN
+  changeBySwipe:
+    displayName: Swipe to change photos
+    description: "Touch: a quick flick changes the photo, at any zoom; a slower drag only moves it, a tap shows or hides the bars and a double tap zooms. Off: a tap on the left or right 30% of the screen changes the photo and one in the middle shows or hides the bars. Also in the lightbox options on a touch device."
+    type: BOOLEAN
   keepView:
     displayName: Keep zoom and position on navigation
     description: The next photo opens at the previous one's zoom (relative to fit to screen) and position, over what is remembered for it. Also in the lightbox options; B switches it, Z/X/C/V and picking a display mode leave it.
@@ -27,10 +31,6 @@ settings:
   aimUpper:
     displayName: Aim at the upper part
     description: A photo that overflows the screen (100%, fit horizontally, comfort fit, Space, opening) is placed with the middle of its second fifth from the top at the screen centre, instead of its middle. Not once it has been moved; fit to screen or comfort fit start over.
-    type: BOOLEAN
-  swipeNav:
-    displayName: Swipe to change photos
-    description: "Touch: a quick flick changes the photo, at any zoom; a slower drag only moves it, a tap shows or hides the bars and a double tap zooms. Off: a tap on the left or right 30% of the screen changes the photo and one in the middle shows or hides the bars. Also in the lightbox options on a touch device."
     type: BOOLEAN
   disablePreload:
     displayName: Disable preload

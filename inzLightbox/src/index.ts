@@ -10,7 +10,7 @@
  *   - navigation goes back to Stash as synthetic ArrowLeft/ArrowRight keydowns, so
  *     paging, slideshow and chapters stay Stash's own; a touch swipe only moves the
  *     carousel with a transform on top of Stash's left.
- * On touch, tap zones navigate by default; the swipeNav setting switches to flicks.
+ * On touch, tap zones navigate by default; the changeBySwipe setting switches to flicks.
  * Stash's lightbox options are read from its always-rendered hidden inline form.
  */
 
@@ -710,15 +710,15 @@ function closeOptions(): boolean {
  * The plugin's own switches in Stash's lightbox options
  * ---------------------------------------------------------------- */
 
-type Switch = "autoFullscreen" | "keepView" | "comfortFit" | "swipeNav";
+type Switch = "autoFullscreen" | "keepView" | "comfortFit" | "changeBySwipe";
 const SWITCHES: [Switch, string][] = [
   ["comfortFit", "Comfort fit"],
   ["keepView", "Keep zoom and position on navigation"],
-  ["swipeNav", "Swipe to change photos"],
+  ["changeBySwipe", "Swipe to change photos"],
   ["autoFullscreen", "Auto fullscreen"],
 ];
 // shown on touch devices only
-const TOUCH_SWITCHES: Switch[] = ["swipeNav"];
+const TOUCH_SWITCHES: Switch[] = ["changeBySwipe"];
 
 function injectOptions(): void {
   if (!lb) return;
@@ -968,8 +968,8 @@ function onTouchStart(e: TouchEvent): void {
     if (settle || swipeTimer !== undefined) endSwipe();
     const t = e.touches[0];
     tap = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, t: e.timeStamp, ok: true } : null;
-    lastTap = settings.swipeNav ? lastTap : null;
-    swipe = settings.swipeNav
+    lastTap = settings.changeBySwipe ? lastTap : null;
+    swipe = settings.changeBySwipe
       ? {
           engaged: false,
           raw: 0,
@@ -1055,7 +1055,7 @@ function onTouchEnd(e: TouchEvent): void {
     return;
   }
   if (e.type !== "touchend" || !t?.ok || e.timeStamp - t.t >= TAP_MS) return;
-  if (settings.swipeNav) onTap(t.x, t.y, e.timeStamp);
+  if (settings.changeBySwipe) onTap(t.x, t.y, e.timeStamp);
   else zoneTap(t.x);
 }
 

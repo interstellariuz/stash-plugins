@@ -106,17 +106,10 @@
     z-index: 0;
   }
 
-  // Each bar its own compositor layer: Android Chrome repainted a bar coming
-  // back only around the tap, in fullscreen not at all.
   .Lightbox-header,
   .Lightbox-footer,
   .Lightbox-nav {
     position: absolute;
-    transition:
-      opacity 200ms,
-      transform 200ms,
-      visibility 0s;
-    will-change: opacity, transform;
     z-index: 10;
   }
 
@@ -163,26 +156,13 @@
     }
   }
 
+  // No fade: Android Chrome left a bar faded back in unpainted until touched
+  // (still clickable meanwhile), so hiding is a plain layout change.
   &.inzlb-bars-hidden {
     .Lightbox-header,
     .Lightbox-footer,
     .Lightbox-nav {
-      opacity: 0;
-      pointer-events: none;
-      // hidden once faded out, shown at once
-      transition:
-        opacity 200ms,
-        transform 200ms,
-        visibility 0s linear 200ms;
-      visibility: hidden;
-    }
-
-    .Lightbox-header {
-      transform: translateY(-100%);
-    }
-
-    .Lightbox-footer {
-      transform: translateY(100%);
+      display: none;
     }
   }
 }

@@ -28,7 +28,7 @@ export interface Settings {
   /** placements that overflow aim at the upper part, until the user moves the image */
   aimUpper: boolean;
   /** touch: a flick changes the photo instead of the tap zones */
-  swipeNav: boolean;
+  changeBySwipe: boolean;
   /** off: Stash's own loading, slides off screen not rendered either */
   preload: boolean;
   /** images loaded and decoded ahead of / behind the current one */
@@ -111,7 +111,8 @@ export function parseSettings(raw: Record<string, unknown>): Settings {
     keepView: raw.keepView === true,
     comfortFit: raw.comfortFit === true,
     aimUpper: raw.aimUpper === true,
-    swipeNav: raw.swipeNav === true,
+    // named to sort near the top of Stash's settings list (sorted by key); 1.2.0 used swipeNav
+    changeBySwipe: typeof raw.changeBySwipe === "boolean" ? raw.changeBySwipe : raw.swipeNav === true,
     preload: raw.disablePreload !== true,
     preloadAhead: count(raw.preloadAhead, 2),
     preloadBehind: count(raw.preloadBehind, 1),
