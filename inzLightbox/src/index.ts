@@ -693,12 +693,12 @@ function closeOptions(): boolean {
 type Switch = "autoFullscreen" | "comfortFit" | "changeBySwipe" | "barsOnHover" | "remember" | "aimUpper";
 // the plugin setting each is stored as, where the names differ
 const SWITCH_KEYS: Partial<Record<Switch, string>> = { remember: "rememberZoom" };
-// in the popover's own section, below Stash's options
+// in the popover's own section, below Stash's options; in the plugin settings' order (by key)
 const SWITCHES: [Switch, string][] = [
-  ["remember", "Remember zoom and position"],
   ["aimUpper", "Aim at the upper part"],
-  ["changeBySwipe", "Swipe to change photos"],
   ["autoFullscreen", "Auto fullscreen"],
+  ["changeBySwipe", "Swipe to change photos"],
+  ["remember", "Remember zoom and position"],
 ];
 // shown on touch devices only
 const TOUCH_SWITCHES: Switch[] = ["changeBySwipe"];

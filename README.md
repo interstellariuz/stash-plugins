@@ -330,9 +330,9 @@ indicator* carry over.
   takes the whole screen; the header, footer and side arrows lie over it and fade in only
   while the mouse is on them. The header stays while the options popover is open.
 - **The options popover** keeps Stash's options on top and the plugin's below them, under
-  *INZ Lightbox*: its own *Display mode*, with *Comfort fit* among Stash's modes, then
-  *Remember zoom and position*, *Aim at the upper part*, *Swipe to change photos* (touch only)
-  and *Auto fullscreen*. Stash's *Display mode* stays, greyed out, showing Stash's own mode
+  *INZ Lightbox*: its own *Display mode*, with *Comfort fit* among Stash's modes, then, in the
+  plugin settings' order, *Aim at the upper part*, *Auto fullscreen*, *Swipe to change photos*
+  (touch only) and *Remember zoom and position*. Stash's *Display mode* stays, greyed out, showing Stash's own mode
   (the one under comfort fit). Stash's *Reset zoom level when changing image* is greyed out
   while *Remember zoom and position* is on, since it does nothing then (hover either for why).
   The popover closes on a click or tap beside it — that press does nothing else —
