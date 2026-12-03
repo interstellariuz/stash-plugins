@@ -8,8 +8,8 @@
  *   - Fit mode button: fit to screen -> crop -> 100% (one video pixel per screen pixel).
  *   - Mobile: the fit and rotate buttons sit in a bar at the top of the player; a scene
  *     opens in crop; fullscreen keeps the orientation the screen is in; the rotate
- *     button turns it 90 degrees and back; a horizontal swipe pauses and seeks, 120 s
- *     per player width, showing the target time, the change and the scrubber sprite's
+ *     button turns it 90 degrees and back; a horizontal swipe stops the picture and
+ *     seeks, 180 s per player width, showing the target time, the change and the scrubber sprite's
  *     picture in place of the video.
  *
  * Works on the DOM like inzLightbox: capture listeners on window run before
@@ -48,8 +48,8 @@ interface Swipe {
   target: number;
   // the horizontal move passed SLOP_TOUCH; the swipe is ours from here on
   seeking: boolean;
-  // paused for the swipe, played again after it
-  wasPlaying: boolean;
+  // the playback rate the swipe froze to 0, given back after it; null when it was paused
+  frozenRate: number | null;
 }
 
 type FitMode = "fit" | "crop" | "native";
@@ -123,7 +123,6 @@ let fitMode: FitMode = storedFit;
 // orientation is left to Stash. Asked for by the rotate button before fullscreen.
 let session: { orient: Orient | null } | null = null;
 let pendingOrient: Orient | null = null;
-let holdTimer: number | undefined;
 let lockOrig: ((o: string) => Promise<void>) | null = null;
 
 /* ---------------------------------------------------------------- *
@@ -435,11 +434,11 @@ function applyOrient(): void {
   if (o) lock(o, false);
 }
 
-// now, and again once whatever unlocked it has had its turn
-function holdOrient(): void {
-  applyOrient();
-  clearTimeout(holdTimer);
-  holdTimer = window.setTimeout(applyOrient, 400);
+// Only when the screen is off the held orientation: a lock call that changes
+// nothing is not made, in case it is what disturbs the browser.
+function restoreOrient(): void {
+  const o = sessionOrient();
+  if (o && currentOrient() !== o) lock(o, false);
 }
 
 function toggleOrient(): void {
@@ -657,7 +656,7 @@ function onTouchStart(e: TouchEvent): void {
     duration: d,
     target: start,
     seeking: false,
-    wasPlaying: false,
+    frozenRate: null,
   };
 }
 
@@ -677,8 +676,7 @@ function onTouchMove(e: TouchEvent): void {
       return;
     }
     s.seeking = true;
-    s.wasPlaying = !paused();
-    if (s.wasPlaying) pause();
+    s.frozenRate = freeze();
     const v = video();
     if (settings.seekPreview && v) preview.prepare(v.currentSrc || v.src);
     p.classList.add("inzvp-seeking");
@@ -719,26 +717,24 @@ function endSwipe(commit: boolean): void {
       if (v) v.currentTime = s.target;
     }
   }
-  if (s.wasPlaying) play();
+  if (s.frozenRate !== null) unfreeze(s.frozenRate);
 }
 
-function paused(): boolean {
-  const p = vjs();
-  return p ? p.paused() : video()?.paused ?? true;
+// The swipe stops the picture and the sound with playback rate 0 rather than a
+// pause: a pause and the play after it fire the events on which the browser and
+// mobile-ui touch the screen orientation. The rate is set on the element, so
+// video.js keeps its own.
+function freeze(): number | null {
+  const v = video();
+  if (!v || v.paused || v.playbackRate === 0) return null;
+  const rate = v.playbackRate;
+  v.playbackRate = 0;
+  return rate;
 }
 
-function pause(): void {
-  const p = vjs();
-  if (p) p.pause();
-  else video()?.pause();
-}
-
-function play(): void {
-  const p = vjs();
-  // a refused play (no user gesture, say) leaves it paused, nothing more
-  Promise.resolve()
-    .then(() => (p ? p.play() : video()?.play()))
-    .catch(() => undefined);
+function unfreeze(rate: number): void {
+  const v = video();
+  if (v && v.playbackRate === 0) v.playbackRate = rate;
 }
 
 function drawSeek(s: Swipe): void {
@@ -753,7 +749,8 @@ function drawSeek(s: Swipe): void {
   const v = video();
   if (settings.seekPreview && v) preview.render(p, v, s.target, v.videoWidth ? v.videoWidth / v.videoHeight : null);
   else preview.hide();
-  seekBox.querySelector(".inzvp-seek-time")!.textContent = formatTime(s.target);
+  // hours only for a video that has them
+  seekBox.querySelector(".inzvp-seek-time")!.textContent = formatTime(s.target, s.duration >= 3600);
   seekBox.querySelector(".inzvp-seek-delta")!.textContent = formatDelta(s.target - s.start);
 }
 
@@ -770,7 +767,7 @@ function onLoadStart(e: Event): void {
     sceneKey = key;
     startScene();
   }
-  holdOrient();
+  restoreOrient();
 }
 
 function startScene(): void {
@@ -784,14 +781,12 @@ function startScene(): void {
 function onMetadata(e: Event): void {
   if (e.target !== video()) return;
   apply(custom ? view : modeView());
-  holdOrient();
+  restoreOrient();
 }
 
-// Starting, pausing and ending playback lose the lock: mobile-ui unlocks on
-// "ended", and Chrome's own fullscreen video rotation locks to the video's shape
-// once its size is known, which with Stash's preload "none" is the first play.
-function onPlayState(e: Event): void {
-  if (e.target === video()) holdOrient();
+// mobile-ui unlocks on "ended"; the lock comes back after its handler
+function onEnded(e: Event): void {
+  if (e.target === video()) window.setTimeout(applyOrient, 0);
 }
 
 /* ---------------------------------------------------------------- *
@@ -811,10 +806,7 @@ const LISTENERS: [string, (e: any) => void][] = [
   ["touchcancel", onTouchEnd],
   ["loadstart", onLoadStart],
   ["loadedmetadata", onMetadata],
-  ["play", onPlayState],
-  ["playing", onPlayState],
-  ["pause", onPlayState],
-  ["ended", onPlayState],
+  ["ended", onEnded],
 ];
 const LISTEN = { capture: true, passive: false };
 
@@ -848,7 +840,6 @@ function detach(): void {
   resize?.disconnect();
   resize = null;
   clearTimeout(toastTimer);
-  clearTimeout(holdTimer);
   toast = null;
   preview.reset();
   player = null;

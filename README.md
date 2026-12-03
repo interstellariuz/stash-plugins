@@ -411,7 +411,7 @@ remembered by the old one is carried over.
 | `Ctrl` + drag right and down         | Zoom into the rectangle                                        |
 | `Ctrl` + drag up or left (any part)  | Reset zoom and position to the fit mode                        |
 | `Alt` + drag                         | Move the video, at any zoom, off screen too                    |
-| Swipe left or right (mobile)         | Seek, right forward, 120 seconds per player width              |
+| Swipe left or right (mobile)         | Seek, right forward, 180 seconds per player width              |
 
 - The rectangle is fitted **by its larger side**: all of it stays visible, centred. A
   rectangle drawn on a zoomed video zooms further, until one video pixel covers 8×8
@@ -469,17 +469,19 @@ and hidden together with the control bar (a tap), as in MX Player.
 - **Rotate button.** Turns the screen 90° and back: it locks the orientation opposite the
   current one. Outside fullscreen it enters fullscreen in that orientation, so one tap
   gives landscape fullscreen. The lock lasts until fullscreen is left; the icon is blue
-  while it holds. Starting, pausing and ending playback do not undo it: the lock is set
-  again on each, and the screen is turned back if something else turned it (Chrome
-  rotates fullscreen video to its own shape once the video's size is known, which with
-  Stash's lazy loading is the first play). Shown only where the browser can lock the orientation: Android Chrome
-  and the like. iOS cannot, and has no button.
+  while it holds. If something else turns the screen meanwhile (the browser on starting
+  or pausing a video, mobile-ui at the end of one), it is turned back. Shown only where
+  the browser can lock the orientation: Android Chrome and the like. iOS cannot, and has
+  no button.
 - **Swipe to seek.** Always on. A horizontal swipe anywhere on the picture seeks: right
-  forward, left back, 120 seconds for the full width of the player. The video pauses for
-  the swipe; the middle of the player shows the target time `hh:mm:ss` and below it the
-  change `[+hh:mm:ss]`. The seek happens once, on release, and a video that was playing
-  plays on from there. A vertical swipe scrolls the page, a tap still shows or hides the
-  controls, a second finger cancels (and playing resumes where it was).
+  forward, left back, 180 seconds for the full width of the player. The picture and the
+  sound stop for the swipe; the middle of the player shows the target time and below it
+  the change, `[+01:30]`. Hours show only where they are needed: in the time for a video
+  of an hour or more, in the change from an hour on. The seek happens once, on release,
+  and a video that was playing plays on from there. A vertical swipe scrolls the page, a
+  tap still shows or hides the controls, a second finger cancels.
+  The stop is playback rate 0, not a pause: pausing and playing again are what make the
+  browser turn the screen in fullscreen, and a swipe should not.
 - **Seek preview.** While swiping, the picture of the target time from the scene's
   scrubber sprite (the one Stash shows over the seek bar) takes the video's place: the
   whole frame, with the video's proportions, fit mode and zoom, so crop stays crop. The
@@ -520,8 +522,10 @@ Orientation: videojs-mobile-ui locks landscape on entering fullscreen and leaves
 fullscreen when the phone turns upright. While the plugin holds an orientation in
 fullscreen, `screen.orientation.lock` is wrapped so mobile-ui's calls lock that one
 instead (the screen never turns there and back), and its `screen.orientation.onchange`
-handler is held off. The lock is set again on `loadstart`, `loadedmetadata`, `play`,
-`playing`, `pause` and `ended`, at once and 400 ms later.
+handler is held off. When the screen leaves the held orientation anyway
+(`screen.orientation` `change`, `loadstart`, `loadedmetadata`) the lock is set again, and
+after `ended`, which mobile-ui answers with an unlock. A lock that would change nothing is
+not requested.
 
 #### Requirements
 

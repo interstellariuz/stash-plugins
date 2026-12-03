@@ -3,13 +3,13 @@ import { test } from "node:test";
 
 import { cueAt, formatDelta, formatTime, parseThumbsVtt, seekTarget, spriteSource } from "../src/seek";
 
-test("seekTarget: 120 s per width, right forward, clamped to the video", () => {
-  assert.equal(seekTarget(100, 500, 1000, 3600), 160);
-  assert.equal(seekTarget(100, -250, 1000, 3600), 70);
+test("seekTarget: 180 s per width, right forward, clamped to the video", () => {
+  assert.equal(seekTarget(100, 500, 1000, 3600), 190);
+  assert.equal(seekTarget(100, -250, 1000, 3600), 55);
   assert.equal(seekTarget(10, -1000, 1000, 3600), 0);
   assert.equal(seekTarget(3590, 1000, 1000, 3600), 3600);
   assert.equal(seekTarget(100, 50, 0, 3600), 100);
-  assert.equal(seekTarget(100, 1000, 1000, NaN), 220);
+  assert.equal(seekTarget(100, 1000, 1000, NaN), 280);
 });
 
 test("formatTime: hh:mm:ss, rounded down", () => {
@@ -18,12 +18,15 @@ test("formatTime: hh:mm:ss, rounded down", () => {
   assert.equal(formatTime(3723), "01:02:03");
   assert.equal(formatTime(-5), "00:00:00");
   assert.equal(formatTime(NaN), "00:00:00");
+  assert.equal(formatTime(754, false), "12:34");
+  assert.equal(formatTime(3723, false), "01:02:03");
 });
 
-test("formatDelta: signed, in brackets", () => {
-  assert.equal(formatDelta(30.4), "[+00:00:30]");
-  assert.equal(formatDelta(-90), "[-00:01:30]");
-  assert.equal(formatDelta(-0.4), "[+00:00:00]");
+test("formatDelta: signed, in brackets, hours only from an hour on", () => {
+  assert.equal(formatDelta(30.4), "[+00:30]");
+  assert.equal(formatDelta(-90), "[-01:30]");
+  assert.equal(formatDelta(-0.4), "[+00:00]");
+  assert.equal(formatDelta(3599), "[+59:59]");
   assert.equal(formatDelta(3661), "[+01:01:01]");
 });
 

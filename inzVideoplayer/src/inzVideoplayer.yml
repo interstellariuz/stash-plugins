@@ -1,6 +1,6 @@
 name: INZ Videoplayer
 description: "PotPlayer-style mouse zoom and pan (Ctrl + drag a rectangle, Alt + drag), a fit mode button (fit, crop, 100%) and, on mobile devices, an MX Player-style layer for the scene player: buttons in a top bar, crop on opening, fullscreen that keeps the orientation, a rotate button and swipe to seek with a preview."
-version: 2.1.0
+version: 2.1.1
 
 ui:
   javascript:

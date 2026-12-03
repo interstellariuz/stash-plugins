@@ -4,7 +4,7 @@
  */
 
 /** Seconds a swipe across the whole player width moves */
-export const SECONDS_PER_WIDTH = 120;
+export const SECONDS_PER_WIDTH = 180;
 
 export interface Cue {
   start: number;
@@ -27,16 +27,17 @@ export function seekTarget(start: number, dx: number, width: number, duration: n
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** hh:mm:ss, whole seconds rounded down */
-export function formatTime(seconds: number): string {
+/** hh:mm:ss, or mm:ss without hours; whole seconds rounded down. Hours are kept when there are any. */
+export function formatTime(seconds: number, hours = true): string {
   const s = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
-  return `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
+  const ms = `${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
+  return hours || s >= 3600 ? `${pad(Math.floor(s / 3600))}:${ms}` : ms;
 }
 
-/** [+hh:mm:ss] or [-hh:mm:ss]; the sign follows the rounded value */
+/** [+mm:ss] or [-mm:ss], hours added from an hour on; the sign follows the rounded value */
 export function formatDelta(seconds: number): string {
   const whole = Math.trunc(seconds);
-  return `[${whole < 0 ? "-" : "+"}${formatTime(Math.abs(whole))}]`;
+  return `[${whole < 0 ? "-" : "+"}${formatTime(Math.abs(whole), false)}]`;
 }
 
 export interface SpriteSource {
