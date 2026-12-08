@@ -7,7 +7,7 @@
 import { signal } from "../../shared/signal";
 import { readJson, writeJson } from "../../shared/storage";
 import { computeStatus, runOp } from "./api";
-import { recordId } from "./plan";
+import { normalizeRecord, recordId } from "./plan";
 import type { Status, Targets } from "./status";
 
 /* -- Status ---------------------------------------------------------------- */
@@ -64,7 +64,9 @@ export function getRecord(row: { site: string; key: string }) {
   const id = recordId(row);
   let found = recordCache.get(id);
   if (!found) {
-    found = runOp({ op: "get", site: row.site, key: row.key });
+    found = runOp({ op: "get", site: row.site, key: row.key }).then((r) =>
+      r ? { ...r, record: normalizeRecord(r.record) } : r
+    );
     found.catch(() => recordCache.delete(id));
     recordCache.set(id, found);
   }

@@ -27,6 +27,14 @@
   overflow-wrap: anywhere;
 }
 
+/* Long option labels: the select shrinks with the row instead of overflowing it */
+.inz-records-choose {
+  flex: 1 1 16rem;
+  max-width: 100%;
+  min-width: 0;
+  width: auto;
+}
+
 .inz-records-current > .inz-records-row {
   opacity: 0.75;
 }

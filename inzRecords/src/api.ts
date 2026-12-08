@@ -7,6 +7,7 @@ import { PLUGIN_ID } from "./ids";
 import {
   basenameRegex,
   buildDictionaries,
+  normalizeHit,
   parseSettings,
   toEntity,
   type Dictionaries,
@@ -113,7 +114,9 @@ export async function lookup(names: string[]): Promise<Map<string, Hit[]>> {
   const unique = uniq(names.map((n) => n.toLowerCase()));
   for (const part of chunks(unique, LOOKUP_CHUNK)) {
     const result = await runOp({ op: "lookup", names: part });
-    for (const [name, hits] of Object.entries(result?.hits ?? {})) out.set(name, hits as Hit[]);
+    for (const [name, hits] of Object.entries(result?.hits ?? {})) {
+      out.set(name, Array.isArray(hits) ? hits.map(normalizeHit) : []);
+    }
   }
   return out;
 }

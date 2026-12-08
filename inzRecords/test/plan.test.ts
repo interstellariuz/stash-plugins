@@ -10,6 +10,8 @@ import {
   importedRecords,
   isBlobUrl,
   nodeStatus,
+  normalizeHit,
+  normalizeRecord,
   parseSettings,
   recordId,
   recordPath,
@@ -214,6 +216,22 @@ describe("resolveNodes", () => {
     const [chosen] = await resolveNodes(b, new Map([["scene:1", "t\nk2"]]), none);
     assert.equal(chosen.entry?.site, "t");
   });
+
+  test("only one record downloaded the file: chosen without asking, still switchable", async () => {
+    const b = base();
+    const seen = record.downloads.map((d) => ({ ...d, savedAt: undefined }));
+    const other = { site: "t", key: "k2", record: { ...record, id: "https://t/v/2", downloads: seen }, download: null };
+    b.hits.get("a.mp4")!.unshift(other);
+    const none = async () => new Map();
+    const [n] = await resolveNodes(b, new Map(), none);
+    assert.equal(n.entry?.site, "s");
+    assert.deepEqual(
+      n.candidates.map((c) => c.site),
+      ["s", "t"]
+    );
+    const [switched] = await resolveNodes(b, new Map([["scene:1", "t\nk2"]]), none);
+    assert.equal(switched.entry?.site, "t");
+  });
 });
 
 test("collectMisses counts a name once per entity and keeps performer URLs", () => {
@@ -273,4 +291,27 @@ test("recordPath encodes site and key", () => {
     recordPath({ site: "a b", key: "https://x/y?z=1#item=2" }),
     "/inz-records?site=a+b&key=https%3A%2F%2Fx%2Fy%3Fz%3D1%23item%3D2"
   );
+});
+
+describe("normalizeRecord", () => {
+  test("lists that came as one string or with junk become proper lists", () => {
+    const r = normalizeRecord({
+      id: "https://x/1",
+      title: ["A", "B"],
+      tags: "Red",
+      performers: ["Ann", { name: "Bob", ignored: true }, { url: "u" }, null],
+      downloads: { slot: "v" },
+    });
+    assert.equal(r.title, "A, B");
+    assert.deepEqual(r.tags, ["Red"]);
+    assert.deepEqual(r.performers, [{ name: "Ann" }, { name: "Bob", ignored: true }]);
+    assert.deepEqual(r.downloads, [{ slot: "v" }]);
+  });
+
+  test("absent fields stay absent; a broken hit still has a record", () => {
+    assert.deepEqual(normalizeRecord({ id: "i", downloads: [] }), { id: "i", downloads: [] });
+    const hit = normalizeHit({ site: "s", key: "k", record: null, download: "x" });
+    assert.deepEqual(hit.record, { id: "", downloads: [] });
+    assert.equal(hit.download, null);
+  });
 });

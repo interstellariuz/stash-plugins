@@ -15,6 +15,7 @@ export const TEXT = {
   "inzRecords.conflict": "{count} records match",
   "inzRecords.conflicts": "conflicting",
   "inzRecords.choose": "choose…",
+  "inzRecords.saved_on": "saved {date}",
   "inzRecords.no_record_for": "no record for {name}",
   "inzRecords.source": "Source",
   "inzRecords.source_hint": "The direct file link, in custom field \"source\". Written along with other changes, never on its own.",

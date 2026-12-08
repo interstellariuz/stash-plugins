@@ -209,7 +209,10 @@ already up to date can still be corrected here.
 
 - *up to date* — nothing to change; a repeated import is a no-op.
 - *no record* — no record names any of the entity's files.
-- *N records match* — the same file name is in several records; pick one, or it is skipped.
+- *N records match* — the same file name is in several records. When only one of them actually
+  downloaded the file (the others just list its name among the page's links), that one is taken
+  and the select stays to switch; otherwise pick one, or it is skipped. Each option shows the
+  file kind, date, title or performers, when it was saved and the record's address.
 - *Link gallery …* — a gallery of the same record that is not linked yet; the link is written on
   the scene (`gallery_ids`, topped up). Its own fields expand under the same row.
 

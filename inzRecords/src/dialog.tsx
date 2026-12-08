@@ -24,6 +24,7 @@ import {
   buildJobs,
   buildPlans,
   collectMisses,
+  downloadFor,
   emptyUiState,
   importedRecords,
   isBlobUrl,
@@ -39,6 +40,7 @@ import {
   type Entity,
   type EntityPlan,
   type FieldRow,
+  type Hit,
   type Labels,
   type Miss,
   type NodeStatus,
@@ -385,6 +387,25 @@ export const ImportDialog: React.FC<{ request: ImportRequest; onClose: () => voi
 
   const status = (node: PlanNode) => nodeStatus(node, plans, offered);
 
+  /** "video · 2024-09-07 · Ann · saved 2026-12-07 · site.com/v/abc": enough to tell records apart */
+  const candidateLabel = (hit: Hit, entity: Entity) => {
+    const record = hit.record;
+    const file = downloadFor(record, entity);
+    const who = (record.performers ?? []).filter((p) => !p.ignored).map((p) => p.name);
+    const link = R.parseUrl(record.id || hit.key);
+    return [
+      file?.kind || null,
+      record.date || null,
+      record.title || who.join(", ") || null,
+      file?.savedAt
+        ? text("inzRecords.saved_on", { date: file.savedAt.slice(0, 10) })
+        : text("inzRecords.page.link_only"),
+      link ? `${link.host}${link.pathname}${link.search}${link.hash}` : hit.key,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
+
   const counts: Record<NodeStatus, number> = { ready: 0, current: 0, none: 0, conflict: 0 };
   for (const node of nodes ?? []) counts[status(node)] += 1;
 
@@ -504,56 +525,48 @@ export const ImportDialog: React.FC<{ request: ImportRequest; onClose: () => voi
       );
     }
 
+    // Several records name this file: pick one (an auto-choice stays switchable)
+    const chooser =
+      node.candidates.length > 1 ? (
+        <Form.Control
+          as="select"
+          size="sm"
+          className="inz-records-choose"
+          title={text("inzRecords.conflict", { count: node.candidates.length })}
+          value={node.entry ? recordId(node.entry) : ""}
+          disabled={!!busy}
+          onChange={(e: React.ChangeEvent<HTMLSelectElement>) => {
+            const value = e.currentTarget.value;
+            setChoices((c) => {
+              const next = new Map(c);
+              if (value) next.set(entity.key, value);
+              else next.delete(entity.key);
+              return next;
+            });
+          }}
+        >
+          {node.entry ? null : (
+            <option value="">{`${text("inzRecords.conflict", { count: node.candidates.length })} — ${text(
+              "inzRecords.choose"
+            )}`}</option>
+          )}
+          {node.candidates.map((c) => (
+            <option key={recordId(c)} value={recordId(c)}>
+              {candidateLabel(c, entity)}
+            </option>
+          ))}
+        </Form.Control>
+      ) : null;
+
     if (st0 === "conflict") {
       return (
         <div key={entity.key} className="inz-records-row">
           <span className="inz-records-mark text-warning">⚠</span>
           <EntityHead entity={entity} strong />
-          <span>{text("inzRecords.conflict", { count: node.candidates.length })}</span>
-          <Form.Control
-            as="select"
-            size="sm"
-            className="inz-records-choose"
-            value={choices.get(entity.key) ?? ""}
-            disabled={!!busy}
-            onChange={(e: React.ChangeEvent<HTMLSelectElement>) => {
-              const value = e.currentTarget.value;
-              setChoices((c) => {
-                const next = new Map(c);
-                if (value) next.set(entity.key, value);
-                else next.delete(entity.key);
-                return next;
-              });
-            }}
-          >
-            <option value="">{text("inzRecords.choose")}</option>
-            {node.candidates.map((c) => (
-              <option key={recordId(c)} value={recordId(c)}>
-                {`${c.site} · ${c.record?.title || c.key}`}
-              </option>
-            ))}
-          </Form.Control>
+          {chooser}
         </div>
       );
     }
-
-    // A decided conflict stays switchable
-    const chooser =
-      node.candidates.length > 1 ? (
-        <Button
-          variant="link"
-          size="sm"
-          onClick={() =>
-            setChoices((c) => {
-              const next = new Map(c);
-              next.delete(entity.key);
-              return next;
-            })
-          }
-        >
-          {text("inzRecords.conflict", { count: node.candidates.length })}
-        </Button>
-      ) : null;
 
     const off = st.excluded.has(entity.key);
     const isOpen = open.has(entity.key);

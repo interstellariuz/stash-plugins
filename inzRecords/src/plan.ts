@@ -95,13 +95,70 @@ export interface Hit {
   key: string;
   record: R.CatalogRecord;
   download: R.Download | null;
+  updatedAt?: string;
 }
 
 export const recordId = (hit: { site: string; key: string }) => `${hit.site}\n${hit.key}`;
 export const recordPath = (hit: { site: string; key: string }) =>
   `${ROUTE}?${new URLSearchParams({ site: hit.site, key: hit.key }).toString()}`;
 
-/** Every record a file of this entity belongs to, first file first */
+const asList = (value: unknown): unknown[] =>
+  Array.isArray(value) ? value : value === null || value === undefined || value === "" ? [] : [value];
+
+const asText = (value: unknown): string | undefined =>
+  value === null || value === undefined
+    ? undefined
+    : typeof value === "string"
+    ? value
+    : Array.isArray(value)
+    ? value.map(String).join(", ")
+    : String(value);
+
+const isObject = (value: unknown): value is Record<string, any> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * A stored record in the shape records.ts expects. The store keeps whatever was
+ * pushed: a site field may hold one string where a list belongs, and a string
+ * walked as a list would turn every letter into a tag.
+ */
+export function normalizeRecord(raw: unknown): R.CatalogRecord {
+  const r = isObject(raw) ? raw : {};
+  const out: R.CatalogRecord = {
+    ...r,
+    id: asText(r.id) ?? "",
+    downloads: asList(r.downloads).filter(isObject) as R.Download[],
+  };
+  for (const field of ["title", "studio", "date", "description"] as const) {
+    if (field in r) out[field] = asText(r[field]);
+  }
+  if ("performers" in r) {
+    out.performers = asList(r.performers)
+      .map((p) => (isObject(p) ? { ...p, name: asText(p.name) ?? "" } : { name: asText(p) ?? "" }))
+      .filter((p) => p.name) as R.Performer[];
+  }
+  if ("tags" in r) {
+    out.tags = asList(r.tags)
+      .map((t) => (isObject(t) ? asText(t.name) : asText(t)))
+      .filter((t): t is string => !!t);
+  }
+  return out;
+}
+
+export function normalizeHit(raw: any): Hit {
+  return {
+    site: String(raw?.site ?? ""),
+    key: String(raw?.key ?? ""),
+    record: normalizeRecord(raw?.record),
+    download: isObject(raw?.download) ? (raw.download as R.Download) : null,
+    updatedAt: typeof raw?.updatedAt === "string" ? raw.updatedAt : undefined,
+  };
+}
+
+/**
+ * Every record a file of this entity belongs to: the ones that downloaded it
+ * before the ones that only saw the link, then the newest first
+ */
 export function candidatesFor(entity: Entity, hits: Map<string, Hit[]>): Hit[] {
   const seen = new Map<string, Hit>();
   for (const basename of entity.basenames) {
@@ -109,7 +166,21 @@ export function candidatesFor(entity: Entity, hits: Map<string, Hit[]>): Hit[] {
       if (!seen.has(recordId(hit))) seen.set(recordId(hit), hit);
     }
   }
-  return Array.from(seen.values());
+  const saved = (h: Hit) => (downloadFor(h.record, entity)?.savedAt ? 1 : 0);
+  return Array.from(seen.values()).sort(
+    (a, b) => saved(b) - saved(a) || (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "")
+  );
+}
+
+/**
+ * The record to use without asking: the only candidate, or the only one that
+ * downloaded this very file (the others merely list its name among the links
+ * their page offered)
+ */
+export function autoChoice(entity: Entity, candidates: Hit[]): Hit | null {
+  if (candidates.length === 1) return candidates[0];
+  const saved = candidates.filter((c) => downloadFor(c.record, entity)?.savedAt);
+  return saved.length === 1 ? saved[0] : null;
 }
 
 /** The download of a record that names one of the entity's files */
@@ -304,7 +375,7 @@ export async function resolveNodes(
   const nodes: PlanNode[] = base.targets.map((entity) => {
     const candidates = candidatesFor(entity, base.hits);
     const chosen =
-      candidates.length === 1 ? candidates[0] : candidates.find((c) => recordId(c) === choices.get(entity.key)) ?? null;
+      candidates.find((c) => recordId(c) === choices.get(entity.key)) ?? autoChoice(entity, candidates);
     return { entity, candidates, entry: chosen ? sourceOf(chosen) : null, related: [] };
   });
 
